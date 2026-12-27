@@ -75,6 +75,11 @@ app.post('/api/login', async (req, res) => {
     const users = await sb('users', 'GET', null, `?email=eq.${encodeURIComponent(email)}&password=eq.${encodeURIComponent(password)}`);
     if (!users || users.length === 0) return res.status(400).json({ error: 'Неверная почта или пароль' });
     const user = users[0];
+
+    if (user.banned_until && new Date(user.banned_until) > new Date()) {
+      return res.status(403).json({ error: `Вы забанены до ${new Date(user.banned_until).toLocaleString()}. Причина: ${user.ban_reason || 'не указана'}` });
+    }
+
     res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role, avatar: user.avatar || '', bio: user.bio || '', theme: user.theme || 'dark', hide_online_time: !!user.hide_online_time } });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
@@ -126,6 +131,101 @@ app.get('/api/search', async (req, res) => {
     const users = await sb('users', 'GET', null, `?username=ilike.*${encodeURIComponent(q)}*&limit=20`);
     res.json({ users: (users || []).map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '' })) });
   } catch (e) { res.status(500).json({ error: 'Ошибка поиска' }); }
+});
+
+app.post('/api/support', async (req, res) => {
+  try {
+    const { userId, text } = req.body || {};
+    if (!userId || !text) return res.status(400).json({ error: 'Заполните текст' });
+    const users = await sb('users', 'GET', null, `?id=eq.${userId}`);
+    if (!users || !users.length) return res.status(404).json({ error: 'Пользователь не найден' });
+    const u = users[0];
+    if (u.support_muted_until && new Date(u.support_muted_until) > new Date()) {
+      return res.status(403).json({ error: `Вам запрещено писать в поддержку до ${new Date(u.support_muted_until).toLocaleString()}. Причина: ${u.support_mute_reason || 'не указана'}` });
+    }
+    const t = await sb('support_tickets', 'POST', { user_id: userId, text });
+    res.json({ ticket: t[0] });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
+app.get('/api/support/tickets', async (req, res) => {
+  try {
+    const tickets = await sb('support_tickets', 'GET', null, `?status=eq.open&order=created_at.desc`);
+    const enriched = [];
+    for (const t of tickets || []) {
+      const u = await sb('users', 'GET', null, `?id=eq.${t.user_id}`);
+      enriched.push({ ...t, user: u && u[0] ? { id: u[0].id, nickname: u[0].nickname, username: u[0].username, avatar: u[0].avatar || '' } : null });
+    }
+    res.json({ tickets: enriched });
+  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
+app.post('/api/support/close', async (req, res) => {
+  try {
+    const { ticketId } = req.body || {};
+    const r = await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ status: 'closed' })
+    });
+    if (!r.ok) return res.status(500).json({ error: 'Ошибка' });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
+app.get('/api/admin/users', async (req, res) => {
+  try {
+    const users = await sb('users', 'GET', null, `?order=id.asc`);
+    res.json({ users: (users || []).map(u => ({ id: u.id, email: u.email, username: u.username, nickname: u.nickname, role: u.role, banned_until: u.banned_until, ban_reason: u.ban_reason, support_muted_until: u.support_muted_until, support_mute_reason: u.support_mute_reason, avatar: u.avatar || '' })) });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/ban', async (req, res) => {
+  try {
+    const { userId, until, reason } = req.body || {};
+    await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${userId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ banned_until: until, ban_reason: reason })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/unban', async (req, res) => {
+  try {
+    const { userId } = req.body || {};
+    await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${userId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ banned_until: null, ban_reason: null })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/mute-support', async (req, res) => {
+  try {
+    const { userId, until, reason } = req.body || {};
+    await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${userId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ support_muted_until: until, support_mute_reason: reason })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/set-role', async (req, res) => {
+  try {
+    const { userId, role } = req.body || {};
+    await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${userId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ role })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
 });
 
 const online = new Map();
