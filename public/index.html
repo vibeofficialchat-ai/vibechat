@@ -8,6 +8,7 @@
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e6e6e6; height: 100vh; display: flex; overflow: hidden; }
+body.light { background: #f5f5f7; color: #1a1a1a; }
 #auth-screen { position: fixed; inset: 0; background: #0f0f14; display: flex; align-items: center; justify-content: center; z-index: 50; }
 #auth-screen form { background: #1a1a24; padding: 24px; border-radius: 12px; width: 320px; display: flex; flex-direction: column; gap: 10px; }
 #auth-screen input { padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; }
@@ -16,11 +17,16 @@ body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e6e6e6; 
 .error { color: #ff6b6b; font-size: 13px; }
 #app { display: none; width: 100%; height: 100%; flex-direction: column; }
 #top { padding: 12px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; gap: 8px; align-items: center; position: relative; }
+body.light #top, body.light #chat-list, body.light #chat-header, body.light #msg-input-bar, body.light #bottom-nav { background: #ffffff; border-color: #ddd; }
+body.light #search-input, body.light #msg-input { background: #f0f0f2; color: #1a1a1a; border-color: #ccc; }
+body.light .chat-item:hover, body.light .search-item:hover { background: #ececf0; }
+body.light .msg { background: #e8e8ee; color: #1a1a1a; }
+body.light .msg.own { background: #cfe3ff; }
 #search-input { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; }
 #search-results { position: absolute; top: 54px; left: 12px; right: 12px; background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; max-height: 300px; overflow-y: auto; z-index: 20; display: none; }
 .search-item { padding: 10px 12px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .search-item:hover { background: #22222e; }
-.avatar { width: 34px; height: 34px; border-radius: 50%; background: #2b5278; display: flex; align-items: center; justify-content: center; font-size: 14px; overflow: hidden; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: #2b5278; display: flex; align-items: center; justify-content: center; font-size: 14px; overflow: hidden; flex-shrink: 0; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 #content { flex: 1; display: flex; overflow: hidden; }
 #chat-list { width: 280px; background: #1a1a24; border-right: 1px solid #2a2a3a; overflow-y: auto; }
@@ -47,6 +53,18 @@ body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e6e6e6; 
 .dropdown div:hover { background: #22222e; }
 #limit-warning { color: #ffb86b; font-size: 13px; padding: 4px 12px; display: none; }
 #pin-error { color: #ff6b6b; font-size: 13px; padding: 4px 12px; display: none; }
+#settings-screen { position: absolute; inset: 0; background: #0f0f14; z-index: 40; display: none; flex-direction: column; overflow-y: auto; }
+body.light #settings-screen { background: #f5f5f7; }
+#settings-screen .inner { max-width: 480px; margin: 0 auto; width: 100%; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+#settings-screen h2 { font-size: 20px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 13px; color: #8a8aa0; }
+.field input, .field textarea { padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #1a1a24; color: #e6e6e6; font-family: inherit; }
+body.light .field input, body.light .field textarea { background: #fff; color: #1a1a1a; border-color: #ccc; }
+.avatar-upload { display: flex; align-items: center; gap: 12px; }
+.avatar-upload .avatar { width: 64px; height: 64px; font-size: 24px; }
+.btn { padding: 10px; border-radius: 8px; border: none; background: #2b5278; color: #fff; cursor: pointer; font-size: 15px; }
+.toggle-row { display: flex; justify-content: space-between; align-items: center; }
 </style>
 </head>
 <body>
@@ -101,6 +119,30 @@ body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e6e6e6; 
   </div>
 </div>
 
+<div id="settings-screen">
+  <div class="inner">
+    <h2>Настройки</h2>
+    <div class="avatar-upload">
+      <div class="avatar" id="settings-avatar"></div>
+      <input type="file" id="avatar-file" accept="image/*" style="display:none">
+      <button class="btn" onclick="document.getElementById('avatar-file').click()">Загрузить аватарку</button>
+    </div>
+    <div class="field"><label>Ник</label><input id="set-nickname" maxlength="30"></div>
+    <div class="field"><label>Юзернейм</label><input id="set-username" maxlength="16"></div>
+    <div class="field"><label>О себе</label><textarea id="set-bio" rows="3" maxlength="300"></textarea></div>
+    <div class="toggle-row">
+      <span>Тёмная тема</span>
+      <input type="checkbox" id="set-theme" checked>
+    </div>
+    <div class="toggle-row">
+      <span>Скрыть время захода</span>
+      <input type="checkbox" id="set-hide-online">
+    </div>
+    <button class="btn" id="save-profile">Сохранить</button>
+    <div class="error" id="settings-error"></div>
+  </div>
+</div>
+
 <script src="/socket.io/socket.io.js"></script>
 <script>
 const socket = io();
@@ -108,10 +150,15 @@ let me = null;
 let currentChatId = null;
 let chatsCache = {};
 let messagesCache = {};
+let pendingAvatar = null;
 
 const saved = localStorage.getItem('vibechat_session');
 if (saved) {
-  try { me = JSON.parse(saved); enterApp(); } catch {}
+  try { me = JSON.parse(saved); applyTheme(me.theme || 'dark'); enterApp(); } catch {}
+}
+
+function applyTheme(theme) {
+  document.body.classList.toggle('light', theme === 'light');
 }
 
 document.getElementById('switch-mode').onclick = () => {
@@ -148,6 +195,7 @@ document.getElementById('auth-form').onsubmit = async (e) => {
     if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
     me = data.user;
     localStorage.setItem('vibechat_session', JSON.stringify(me));
+    applyTheme(me.theme || 'dark');
     enterApp();
   } catch { errEl.textContent = 'Ошибка сети'; }
 };
@@ -156,6 +204,19 @@ function enterApp() {
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
   socket.emit('auth', { userId: me.id });
+  refreshMe();
+}
+
+async function refreshMe() {
+  try {
+    const res = await fetch('/api/me/' + me.id);
+    const data = await res.json();
+    if (data.user) {
+      me = data.user;
+      localStorage.setItem('vibechat_session', JSON.stringify(me));
+      applyTheme(me.theme || 'dark');
+    }
+  } catch {}
 }
 
 socket.on('chats', (list) => {
@@ -172,7 +233,8 @@ function renderChatList() {
     const div = document.createElement('div');
     div.className = 'chat-item' + (currentChatId === c.id ? ' active' : '');
     const title = c.other ? c.other.nickname : c.title;
-    div.innerHTML = `<span>${title}</span>${c.pinned ? '<span class="pin">📌</span>' : ''}`;
+    const av = c.other && c.other.avatar ? `<div class="avatar" style="width:28px;height:28px;font-size:12px;"><img src="${c.other.avatar}"></div>` : '';
+    div.innerHTML = `<span style="display:flex;align-items:center;gap:8px;">${av}<span>${title}</span></span>${c.pinned ? '<span class="pin">📌</span>' : ''}`;
     div.onclick = () => openChat(c.id);
     list.appendChild(div);
   });
@@ -208,14 +270,13 @@ socket.on('messages_read', ({ chatId }) => {
 });
 
 socket.on('limit_error', ({ chatId }) => {
-  if (currentChatId === chatId) {
-    document.getElementById('limit-warning').style.display = 'block';
-  }
+  if (currentChatId === chatId) document.getElementById('limit-warning').style.display = 'block';
 });
 
 socket.on('pin_error', () => {
-  document.getElementById('pin-error').style.display = 'block';
-  setTimeout(() => document.getElementById('pin-error').style.display = 'none', 2500);
+  const el = document.getElementById('pin-error');
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 2500);
 });
 
 socket.on('chat_cleared', ({ chatId }) => {
@@ -296,27 +357,101 @@ document.getElementById('dd-pin').onclick = () => {
   socket.emit('pin_chat', { chatId: currentChatId, pinned: !chat.pinned });
   document.getElementById('chat-dropdown').style.display = 'none';
 };
-
 document.getElementById('dd-block').onclick = () => {
   const chat = chatsCache[currentChatId];
   if (chat && chat.other) socket.emit('block_user', { otherId: chat.other.id });
   document.getElementById('chat-dropdown').style.display = 'none';
 };
-
 document.getElementById('dd-unblock').onclick = () => {
   const chat = chatsCache[currentChatId];
   if (chat && chat.other) socket.emit('unblock_user', { otherId: chat.other.id });
   document.getElementById('chat-dropdown').style.display = 'none';
 };
-
 document.getElementById('dd-clear').onclick = () => {
   if (currentChatId) socket.emit('clear_chat', { chatId: currentChatId });
   document.getElementById('chat-dropdown').style.display = 'none';
 };
-
 document.getElementById('dd-delete').onclick = () => {
   if (currentChatId) socket.emit('delete_chat', { chatId: currentChatId });
   document.getElementById('chat-dropdown').style.display = 'none';
+};
+
+// Настройки
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const tab = btn.dataset.tab;
+    if (tab === 'settings') openSettings();
+    else document.getElementById('settings-screen').style.display = 'none';
+  };
+});
+
+function openSettings() {
+  document.getElementById('settings-screen').style.display = 'flex';
+  document.getElementById('set-nickname').value = me.nickname || '';
+  document.getElementById('set-username').value = me.username || '';
+  document.getElementById('set-bio').value = me.bio || '';
+  document.getElementById('set-theme').checked = (me.theme || 'dark') !== 'light';
+  document.getElementById('set-hide-online').checked = !!me.hide_online_time;
+  renderSettingsAvatar();
+}
+
+function renderSettingsAvatar() {
+  const box = document.getElementById('settings-avatar');
+  const src = pendingAvatar || me.avatar;
+  box.innerHTML = src ? `<img src="${src}">` : (me.nickname ? me.nickname[0] : '?');
+}
+
+document.getElementById('avatar-file').onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const max = 200;
+      let w = img.width, h = img.height;
+      if (w > h) { if (w > max) { h = h * max / w; w = max; } }
+      else { if (h > max) { w = w * max / h; h = max; } }
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      pendingAvatar = canvas.toDataURL('image/jpeg', 0.7);
+      renderSettingsAvatar();
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+document.getElementById('save-profile').onclick = async () => {
+  const errEl = document.getElementById('settings-error');
+  errEl.textContent = '';
+  const payload = {
+    id: me.id,
+    nickname: document.getElementById('set-nickname').value.trim(),
+    username: document.getElementById('set-username').value.trim().replace(/^@/, ''),
+    bio: document.getElementById('set-bio').value.trim(),
+    theme: document.getElementById('set-theme').checked ? 'dark' : 'light',
+    hide_online_time: document.getElementById('set-hide-online').checked
+  };
+  if (pendingAvatar) payload.avatar = pendingAvatar;
+  try {
+    const res = await fetch('/api/profile', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
+    me = data.user;
+    pendingAvatar = null;
+    localStorage.setItem('vibechat_session', JSON.stringify(me));
+    applyTheme(me.theme || 'dark');
+    errEl.style.color = '#2ecc71';
+    errEl.textContent = 'Сохранено';
+    setTimeout(() => errEl.textContent = '', 2000);
+  } catch { errEl.textContent = 'Ошибка сети'; }
 };
 </script>
 </body>
