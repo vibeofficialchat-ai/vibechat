@@ -47,7 +47,7 @@ async function ensureAdmin() {
 }
 
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 app.post('/api/register', async (req, res) => {
   try {
@@ -65,7 +65,7 @@ app.post('/api/register', async (req, res) => {
     const chat = await sb('chats', 'POST', { type: 'notes', title: 'Заметки', owner_id: user.id });
     await sb('chat_members', 'POST', { chat_id: chat[0].id, user_id: user.id, pinned: true });
 
-    res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role || 'user' } });
+    res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role || 'user', avatar: user.avatar || '', bio: user.bio || '', theme: user.theme || 'dark', hide_online_time: !!user.hide_online_time } });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
@@ -75,8 +75,48 @@ app.post('/api/login', async (req, res) => {
     const users = await sb('users', 'GET', null, `?email=eq.${encodeURIComponent(email)}&password=eq.${encodeURIComponent(password)}`);
     if (!users || users.length === 0) return res.status(400).json({ error: 'Неверная почта или пароль' });
     const user = users[0];
-    res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role } });
+    res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role, avatar: user.avatar || '', bio: user.bio || '', theme: user.theme || 'dark', hide_online_time: !!user.hide_online_time } });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
+app.get('/api/me/:id', async (req, res) => {
+  try {
+    const users = await sb('users', 'GET', null, `?id=eq.${encodeURIComponent(req.params.id)}`);
+    if (!users || !users.length) return res.status(404).json({ error: 'not found' });
+    const u = users[0];
+    res.json({ user: { id: u.id, email: u.email, username: u.username, nickname: u.nickname, role: u.role, avatar: u.avatar || '', bio: u.bio || '', theme: u.theme || 'dark', hide_online_time: !!u.hide_online_time } });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/profile', async (req, res) => {
+  try {
+    const { id, nickname, username, avatar, bio, theme, hide_online_time } = req.body || {};
+    if (!id) return res.status(400).json({ error: 'no id' });
+    if (username && !/^[a-zA-Z0-9_]{1,16}$/.test(username)) return res.status(400).json({ error: 'Юзернейм: латиница/цифры/_, до 16 символов' });
+    if (username) {
+      const clash = await sb('users', 'GET', null, `?username=eq.${encodeURIComponent(username)}&id=neq.${id}`);
+      if (clash && clash.length) return res.status(400).json({ error: 'Юзернейм уже занят' });
+    }
+    const patch = {};
+    if (nickname !== undefined) patch.nickname = nickname;
+    if (username !== undefined) patch.username = username;
+    if (avatar !== undefined) patch.avatar = avatar;
+    if (bio !== undefined) patch.bio = bio;
+    if (theme !== undefined) patch.theme = theme;
+    if (hide_online_time !== undefined) patch.hide_online_time = hide_online_time;
+
+    const url = `${SUPA_URL}/rest/v1/users?id=eq.${id}`;
+    const r = await fetch(url, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify(patch)
+    });
+    const txt = await r.text();
+    let data; try { data = JSON.parse(txt); } catch { data = txt; }
+    if (!r.ok) { console.error('PATCH profile', data); return res.status(500).json({ error: 'Ошибка сохранения' }); }
+    const u = data[0];
+    res.json({ user: { id: u.id, email: u.email, username: u.username, nickname: u.nickname, role: u.role, avatar: u.avatar || '', bio: u.bio || '', theme: u.theme || 'dark', hide_online_time: !!u.hide_online_time } });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
 app.get('/api/search', async (req, res) => {
@@ -103,7 +143,7 @@ io.on('connection', (socket) => {
         const chats = await sb('chats', 'GET', null, `?id=eq.${m.chat_id}`);
         if (!chats || !chats.length) continue;
         const chat = chats[0];
-        if (hiddenMap.has(chat.id) && !hiddenMap.get(chat.id).cleared_at) continue; // удалён у себя
+        if (hiddenMap.has(chat.id) && !hiddenMap.get(chat.id).cleared_at) continue;
         let title = chat.title;
         let other = null;
         if (chat.type === 'dm') {
@@ -137,22 +177,14 @@ io.on('connection', (socket) => {
       socket.emit('chat_history', { chatId, messages: msgs || [] });
 
       const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
-      for (const m of members || []) {
-        io.to('u:' + m.user_id).emit('messages_read', { chatId });
-      }
+      for (const m of members || []) io.to('u:' + m.user_id).emit('messages_read', { chatId });
 
       await fetch(`${SUPA_URL}/rest/v1/messages?chat_id=eq.${chatId}&from_id=neq.${myId}&status=eq.sent`, {
         method: 'PATCH',
-        headers: {
-          apikey: SUPA_KEY,
-          Authorization: `Bearer ${SUPA_KEY}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal'
-        },
+        headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ status: 'read' })
       });
 
-      // снимаем скрытие чата, если пользователь открыл чат снова
       await fetch(`${SUPA_URL}/rest/v1/user_hidden?user_id=eq.${myId}&chat_id=eq.${chatId}`, {
         method: 'DELETE',
         headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }
@@ -185,21 +217,12 @@ io.on('connection', (socket) => {
 
   socket.on('message', async ({ chatId, text }) => {
     try {
-      // проверка лимита 3 непрочитанных для личных чатов
       const chat = await sb('chats', 'GET', null, `?id=eq.${chatId}`);
       if (chat && chat.length && chat[0].type === 'dm') {
         const pending = await sb('messages', 'GET', null, `?chat_id=eq.${chatId}&from_id=eq.${myId}&status=eq.sent`);
-        if (pending && pending.length >= 3) {
-          socket.emit('limit_error', { chatId });
-          return;
-        }
+        if (pending && pending.length >= 3) { socket.emit('limit_error', { chatId }); return; }
       }
-      const msgs = await sb('messages', 'POST', {
-        chat_id: chatId,
-        from_id: myId,
-        text: String(text).slice(0, 2000),
-        status: 'sent'
-      });
+      const msgs = await sb('messages', 'POST', { chat_id: chatId, from_id: myId, text: String(text).slice(0, 2000), status: 'sent' });
       const msg = msgs[0];
       io.to('chat:' + chatId).emit('message', msg);
       const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
@@ -215,12 +238,7 @@ io.on('connection', (socket) => {
       }
       await fetch(`${SUPA_URL}/rest/v1/chat_members?user_id=eq.${myId}&chat_id=eq.${chatId}`, {
         method: 'PATCH',
-        headers: {
-          apikey: SUPA_KEY,
-          Authorization: `Bearer ${SUPA_KEY}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal'
-        },
+        headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ pinned })
       });
       await sendChats(myId);
@@ -228,37 +246,32 @@ io.on('connection', (socket) => {
   });
 
   socket.on('block_user', async ({ otherId }) => {
-    try {
-      await sb('user_blocks', 'POST', { user_id: myId, blocked_id: otherId });
-    } catch (e) { console.error('block_user', e.message); }
+    try { await sb('user_blocks', 'POST', { user_id: myId, blocked_id: otherId }); } catch (e) { console.error(e.message); }
   });
 
   socket.on('unblock_user', async ({ otherId }) => {
     try {
       await fetch(`${SUPA_URL}/rest/v1/user_blocks?user_id=eq.${myId}&blocked_id=eq.${otherId}`, {
-        method: 'DELETE',
-        headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }
+        method: 'DELETE', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }
       });
-    } catch (e) { console.error('unblock_user', e.message); }
+    } catch (e) { console.error(e.message); }
   });
 
   socket.on('clear_chat', async ({ chatId }) => {
     try {
       await sb('user_hidden', 'POST', { user_id: myId, chat_id: chatId, cleared_at: new Date().toISOString() });
       socket.emit('chat_cleared', { chatId });
-    } catch (e) { console.error('clear_chat', e.message); }
+    } catch (e) { console.error(e.message); }
   });
 
   socket.on('delete_chat', async ({ chatId }) => {
     try {
       await sb('user_hidden', 'POST', { user_id: myId, chat_id: chatId, cleared_at: null });
       await sendChats(myId);
-    } catch (e) { console.error('delete_chat', e.message); }
+    } catch (e) { console.error(e.message); }
   });
 
-  socket.on('disconnect', () => {
-    if (myId) online.delete(myId);
-  });
+  socket.on('disconnect', () => { if (myId) online.delete(myId); });
 });
 
 server.listen(PORT, async () => {
