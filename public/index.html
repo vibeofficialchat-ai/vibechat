@@ -1,86 +1,280 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vibe Chat</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e6e6e6; height: 100vh; display: flex; flex-direction: column; }
-    header { padding: 12px 16px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; justify-content: space-between; align-items: center; }
-    #chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
-    .msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; background: #1f1f2e; align-self: flex-start; word-wrap: break-word; }
-    .msg.own { background: #2b5278; align-self: flex-end; }
-    .author { font-size: 12px; color: #8ab4f8; margin-bottom: 4px; }
-    .time { font-size: 11px; color: #7a7a90; margin-top: 4px; text-align: right; }
-    #login { position: fixed; inset: 0; background: #0f0f14; display: flex; align-items: center; justify-content: center; z-index: 10; }
-    #login form { background: #1a1a24; padding: 24px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px; width: 280px; }
-    input { padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; font-size: 15px; }
-    button { padding: 10px 20px; border-radius: 8px; border: none; background: #2b5278; color: #fff; font-size: 15px; cursor: pointer; }
-    footer { display: flex; gap: 8px; padding: 12px; background: #1a1a24; border-top: 1px solid #2a2a3a; }
-    #input { flex: 1; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vibe Chat</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e6e6e6; height: 100vh; display: flex; overflow: hidden; }
+#auth-screen { position: fixed; inset: 0; background: #0f0f14; display: flex; align-items: center; justify-content: center; z-index: 50; }
+#auth-screen form { background: #1a1a24; padding: 24px; border-radius: 12px; width: 320px; display: flex; flex-direction: column; gap: 10px; }
+#auth-screen input, #auth-screen select { padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; }
+#auth-screen button { padding: 10px; border: none; border-radius: 8px; background: #2b5278; color: #fff; cursor: pointer; }
+.switch { text-align: center; font-size: 13px; color: #8a8aa0; cursor: pointer; }
+.error { color: #ff6b6b; font-size: 13px; }
+#app { display: none; width: 100%; height: 100%; flex-direction: column; }
+#top { padding: 12px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; gap: 8px; align-items: center; }
+#search-input { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; }
+#search-results { position: absolute; top: 54px; left: 12px; right: 12px; background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; max-height: 300px; overflow-y: auto; z-index: 20; display: none; }
+.search-item { padding: 10px 12px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.search-item:hover { background: #22222e; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: #2b5278; display: flex; align-items: center; justify-content: center; font-size: 14px; overflow: hidden; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+#content { flex: 1; display: flex; overflow: hidden; }
+#chat-list { width: 280px; background: #1a1a24; border-right: 1px solid #2a2a3a; overflow-y: auto; }
+.chat-item { padding: 12px; border-bottom: 1px solid #22222e; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.chat-item:hover { background: #22222e; }
+.chat-item.active { background: #2b5278; }
+.pin { font-size: 12px; color: #8ab4f8; }
+#chat-area { flex: 1; display: flex; flex-direction: column; }
+#chat-header { padding: 12px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; justify-content: space-between; align-items: center; }
+#chat-header .menu { cursor: pointer; font-size: 20px; padding: 0 8px; }
+#chat-header .menu:hover { color: #8ab4f8; }
+#messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; background: #1f1f2e; align-self: flex-start; word-wrap: break-word; position: relative; }
+.msg.own { background: #2b5278; align-self: flex-end; }
+.msg .time { font-size: 11px; color: #7a7a90; margin-top: 4px; text-align: right; }
+.status { font-size: 12px; margin-left: 4px; }
+#msg-input-bar { display: flex; gap: 8px; padding: 12px; background: #1a1a24; border-top: 1px solid #2a2a3a; }
+#msg-input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; }
+#send-btn { padding: 10px 20px; border: none; border-radius: 8px; background: #2b5278; color: #fff; cursor: pointer; }
+#bottom-nav { display: flex; background: #1a1a24; border-top: 1px solid #2a2a3a; }
+.nav-btn { flex: 1; padding: 10px; text-align: center; cursor: pointer; font-size: 20px; background: none; border: none; color: #8a8aa0; }
+.nav-btn.active { color: #8ab4f8; }
+.dropdown { position: absolute; right: 12px; top: 54px; background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; z-index: 30; display: none; }
+.dropdown div { padding: 10px 14px; cursor: pointer; }
+.dropdown div:hover { background: #22222e; }
+</style>
 </head>
 <body>
-  <div id="login">
-    <form id="login-form">
-      <h2 style="text-align:center;">Vibe Chat</h2>
-      <input id="username" placeholder="Ваше имя" maxlength="30" required>
-      <button type="submit">Войти</button>
-    </form>
+
+<div id="auth-screen">
+  <form id="auth-form">
+    <h2 style="text-align:center;">Vibe Chat</h2>
+    <input id="email" placeholder="Email" type="email" required>
+    <input id="password" placeholder="Пароль" type="password" required>
+    <div id="reg-fields" style="display:none;">
+      <input id="nickname" placeholder="Ник" maxlength="30">
+      <input id="username" placeholder="Юзернейм (@username, до 16)" maxlength="16">
+    </div>
+    <button type="submit" id="auth-submit">Войти</button>
+    <div class="switch" id="switch-mode">Нет аккаунта? Зарегистрироваться</div>
+    <div class="error" id="auth-error"></div>
+  </form>
+</div>
+
+<div id="app">
+  <div id="top">
+    <input id="search-input" placeholder="Поиск по @юзернейму...">
+    <div id="search-results"></div>
   </div>
-  <header>
-    <h1>Vibe Chat</h1>
-    <div id="users"></div>
-  </header>
-  <div id="chat"></div>
-  <footer>
-    <input id="input" placeholder="Сообщение..." disabled>
-    <button id="send" disabled>Отправить</button>
-  </footer>
-  <script src="/socket.io/socket.io.js"></script>
-  <script>
-    const socket = io();
-    let myName = '';
-    const chat = document.getElementById('chat');
-    const input = document.getElementById('input');
-    const send = document.getElementById('send');
-    const usersEl = document.getElementById('users');
+  <div id="content">
+    <div id="chat-list"></div>
+    <div id="chat-area">
+      <div id="chat-header">
+        <span id="chat-title">Выберите чат</span>
+        <span class="menu" id="chat-menu">⋮</span>
+      </div>
+      <div class="dropdown" id="chat-dropdown">
+        <div id="dd-block">Заблокировать</div>
+        <div id="dd-clear">Очистить у себя</div>
+        <div id="dd-delete">Удалить у себя</div>
+      </div>
+      <div id="messages"></div>
+      <div id="msg-input-bar">
+        <input id="msg-input" placeholder="Сообщение..." disabled>
+        <button id="send-btn" disabled>Отправить</button>
+      </div>
+    </div>
+  </div>
+  <div id="bottom-nav">
+    <button class="nav-btn active" data-tab="chats">📃</button>
+    <button class="nav-btn" data-tab="settings">⚙️</button>
+    <button class="nav-btn" data-tab="support">🎧</button>
+  </div>
+</div>
 
-    document.getElementById('login-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      myName = document.getElementById('username').value.trim();
-      if (!myName) return;
-      socket.emit('join', myName);
-      document.getElementById('login').style.display = 'none';
-      input.disabled = false; send.disabled = false; input.focus();
-    });
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let me = null;
+let currentChatId = null;
+let chatsCache = {};
+let messagesCache = {};
 
-    function esc(s) {
-      return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const saved = localStorage.getItem('vibechat_session');
+if (saved) {
+  try {
+    me = JSON.parse(saved);
+    enterApp();
+  } catch {}
+}
+
+document.getElementById('switch-mode').onclick = () => {
+  const reg = document.getElementById('reg-fields');
+  const isReg = reg.style.display === 'none';
+  reg.style.display = isReg ? 'block' : 'none';
+  document.getElementById('auth-submit').textContent = isReg ? 'Зарегистрироваться' : 'Войти';
+  document.getElementById('switch-mode').textContent = isReg ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться';
+};
+
+document.getElementById('auth-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const isReg = document.getElementById('reg-fields').style.display !== 'none';
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+  const errEl = document.getElementById('auth-error');
+  errEl.textContent = '';
+  try {
+    let res;
+    if (isReg) {
+      const username = document.getElementById('username').value.trim().replace(/^@/, '');
+      const nickname = document.getElementById('nickname').value.trim();
+      res = await fetch('/api/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, username, nickname })
+      });
+    } else {
+      res = await fetch('/api/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
     }
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
+    me = data.user;
+    localStorage.setItem('vibechat_session', JSON.stringify(me));
+    enterApp();
+  } catch (e) {
+    errEl.textContent = 'Ошибка сети';
+  }
+};
 
-    function addMessage(msg, own = false) {
+function enterApp() {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  socket.emit('auth', { userId: me.id });
+}
+
+socket.on('chats', (list) => {
+  chatsCache = {};
+  list.forEach(c => chatsCache[c.id] = c);
+  renderChatList();
+});
+
+function renderChatList() {
+  const list = document.getElementById('chat-list');
+  const chats = Object.values(chatsCache).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+  list.innerHTML = '';
+  chats.forEach(c => {
+    const div = document.createElement('div');
+    div.className = 'chat-item' + (currentChatId === c.id ? ' active' : '');
+    const title = c.other ? c.other.nickname : c.title;
+    div.innerHTML = `<span>${title}</span>${c.pinned ? '<span class="pin">📌</span>' : ''}`;
+    div.onclick = () => openChat(c.id);
+    list.appendChild(div);
+  });
+}
+
+function openChat(chatId) {
+  currentChatId = chatId;
+  const chat = chatsCache[chatId];
+  document.getElementById('chat-title').textContent = chat ? (chat.other ? chat.other.nickname : chat.title) : 'Чат';
+  document.getElementById('msg-input').disabled = false;
+  document.getElementById('send-btn').disabled = false;
+  socket.emit('open_chat', { chatId });
+  renderChatList();
+}
+
+socket.on('chat_history', ({ chatId, messages }) => {
+  messagesCache[chatId] = messages;
+  if (currentChatId === chatId) renderMessages();
+});
+
+socket.on('message', (msg) => {
+  if (!messagesCache[msg.chat_id]) messagesCache[msg.chat_id] = [];
+  messagesCache[msg.chat_id].push(msg);
+  if (currentChatId === msg.chat_id) renderMessages();
+});
+
+socket.on('messages_read', ({ chatId }) => {
+  if (messagesCache[chatId]) {
+    messagesCache[chatId].forEach(m => m.status = 'read');
+    if (currentChatId === chatId) renderMessages();
+  }
+});
+
+function renderMessages() {
+  const box = document.getElementById('messages');
+  const msgs = messagesCache[currentChatId] || [];
+  box.innerHTML = '';
+  msgs.forEach(m => {
+    const own = m.from_id === me.id;
+    const div = document.createElement('div');
+    div.className = 'msg' + (own ? ' own' : '');
+    let statusIcon = '';
+    if (own) {
+      if (m.status === 'read') statusIcon = '<span class="status" style="color:#2ecc71;">✔</span>';
+      else statusIcon = '<span class="status" style="color:#e74c3c;">✔</span>';
+    }
+    div.innerHTML = `<div>${escapeHtml(m.text)}</div><div class="time">${new Date(m.created_at).toLocaleTimeString()} ${statusIcon}</div>`;
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+document.getElementById('send-btn').onclick = () => {
+  const input = document.getElementById('msg-input');
+  const text = input.value.trim();
+  if (!text || !currentChatId) return;
+  socket.emit('message', { chatId: currentChatId, text });
+  input.value = '';
+};
+document.getElementById('msg-input').onkeydown = (e) => {
+  if (e.key === 'Enter') document.getElementById('send-btn').click();
+};
+
+// Поиск
+let searchTimer;
+document.getElementById('search-input').oninput = (e) => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  if (!q) { document.getElementById('search-results').style.display = 'none'; return; }
+  searchTimer = setTimeout(async () => {
+    const res = await fetch('/api/search?q=' + encodeURIComponent(q));
+    const data = await res.json();
+    const box = document.getElementById('search-results');
+    box.innerHTML = '';
+    if (!data.users || !data.users.length) { box.style.display = 'none'; return; }
+    data.users.forEach(u => {
       const div = document.createElement('div');
-      div.className = 'msg' + (own ? ' own' : '');
-      div.innerHTML = '<div class="author">' + esc(msg.user) + '</div><div>' + esc(msg.text) + '</div><div class="time">' + new Date(msg.time).toLocaleTimeString() + '</div>';
-      chat.appendChild(div);
-      chat.scrollTop = chat.scrollHeight;
-    }
+      div.className = 'search-item';
+      div.innerHTML = `<div class="avatar">${u.avatar ? `<img src="${u.avatar}">` : u.nickname[0]}</div><div><div>${u.nickname}</div><div style="font-size:12px;color:#8a8aa0;">@${u.username}</div></div>`;
+      div.onclick = () => {
+        socket.emit('start_dm', { otherId: u.id });
+        box.style.display = 'none';
+        document.getElementById('search-input').value = '';
+      };
+      box.appendChild(div);
+    });
+    box.style.display = 'block';
+  }, 300);
+};
 
-    socket.on('history', (msgs) => { chat.innerHTML = ''; msgs.forEach(m => addMessage(m)); });
-    socket.on('message', (msg) => addMessage(msg, msg.user === myName));
-    socket.on('users', (list) => { usersEl.textContent = 'Онлайн: ' + list.length; });
+socket.on('dm_ready', ({ chatId }) => {
+  openChat(chatId);
+});
 
-    function sendMessage() {
-      const text = input.value.trim();
-      if (!text) return;
-      socket.emit('message', text);
-      input.value = '';
-    }
-
-    send.addEventListener('click', sendMessage);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
-  </script>
+// Меню чата
+document.getElementById('chat-menu').onclick = () => {
+  const dd = document.getElementById('chat-dropdown');
+  dd.style.display = dd.style.display === 'block' ? 'none' : 'block';
+};
+</script>
 </body>
 </html>
