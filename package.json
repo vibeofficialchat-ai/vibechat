@@ -1,6 +1,6 @@
 {
   "name": "vibe-chat",
-  "version": "1.0.1",
+  "version": "1.0.8",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
