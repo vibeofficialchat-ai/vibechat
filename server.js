@@ -23,10 +23,7 @@ async function sb(pathname, method = 'GET', body = null, query = '') {
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  if (!res.ok) {
-    console.error('SB ERROR:', method, pathname, query, data);
-    throw new Error('Supabase error ' + res.status);
-  }
+  if (!res.ok) { console.error('SB ERROR:', method, pathname, query, data); throw new Error('Supabase error ' + res.status); }
   return data;
 }
 
@@ -63,7 +60,6 @@ app.post('/api/register', async (req, res) => {
     const user = inserted[0];
     const chat = await sb('chats', 'POST', { type: 'notes', title: 'Заметки', owner_id: user.id });
     await sb('chat_members', 'POST', { chat_id: chat[0].id, user_id: user.id, pinned: true });
-
     res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role || 'user', avatar: user.avatar || '', bio: user.bio || '', theme: user.theme || 'dark', hide_online_time: !!user.hide_online_time } });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
 });
@@ -106,7 +102,6 @@ app.post('/api/profile', async (req, res) => {
     if (bio !== undefined) patch.bio = bio;
     if (theme !== undefined) patch.theme = theme;
     if (hide_online_time !== undefined) patch.hide_online_time = hide_online_time;
-
     const r = await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${id}`, {
       method: 'PATCH',
       headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
@@ -252,6 +247,130 @@ app.post('/api/admin/set-role', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
 });
 
+// ГРУППЫ
+app.post('/api/groups/create', async (req, res) => {
+  try {
+    const { ownerId, title } = req.body || {};
+    if (!ownerId || !title) return res.status(400).json({ error: 'Введите название группы' });
+    const chat = await sb('chats', 'POST', { type: 'group', title, owner_id: ownerId });
+    const group = chat[0];
+    await sb('chat_members', 'POST', { chat_id: group.id, user_id: ownerId, permissions: { is_creator: true, is_admin: true, change_profile: true, delete_users: true, block_users: true, mute_users: true, appoint_admins: true, change_admin_perms: true } });
+    res.json({ chat: group });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
+app.get('/api/groups/:chatId/info', async (req, res) => {
+  try {
+    const chatId = req.params.chatId;
+    const chat = await sb('chats', 'GET', null, `?id=eq.${chatId}`);
+    if (!chat || !chat.length) return res.status(404).json({ error: 'Группа не найдена' });
+    const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
+    const enriched = [];
+    for (const m of members || []) {
+      const u = await sb('users', 'GET', null, `?id=eq.${m.user_id}`);
+      enriched.push({ ...m, user: u && u[0] ? { id: u[0].id, nickname: u[0].nickname, username: u[0].username, avatar: u[0].avatar || '' } : null });
+    }
+    res.json({ chat: chat[0], members: enriched });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/groups/add', async (req, res) => {
+  try {
+    const { chatId, userId } = req.body || {};
+    await sb('chat_members', 'POST', { chat_id: chatId, user_id: userId, permissions: {} });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/groups/update-profile', async (req, res) => {
+  try {
+    const { chatId, title, actorId } = req.body || {};
+    const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}&user_id=eq.${actorId}`);
+    if (!members || !members.length) return res.status(403).json({ error: 'Вы не участник' });
+    const perms = members[0].permissions || {};
+    if (!perms.is_creator && !perms.change_profile) return res.status(403).json({ error: 'Нет прав менять профиль группы' });
+    await fetch(`${SUPA_URL}/rest/v1/chats?id=eq.${chatId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ title })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/groups/set-perms', async (req, res) => {
+  try {
+    const { chatId, targetId, actorId, permissions } = req.body || {};
+    const actor = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}&user_id=eq.${actorId}`);
+    if (!actor || !actor.length) return res.status(403).json({ error: 'Вы не участник' });
+    const ap = actor[0].permissions || {};
+    if (!ap.is_creator && !ap.appoint_admins) return res.status(403).json({ error: 'Нет прав назначать админов' });
+    await fetch(`${SUPA_URL}/rest/v1/chat_members?chat_id=eq.${chatId}&user_id=eq.${targetId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ permissions })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/groups/transfer', async (req, res) => {
+  try {
+    const { chatId, fromId, toId } = req.body || {};
+    const actor = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}&user_id=eq.${fromId}`);
+    if (!actor || !actor.length) return res.status(403).json({ error: 'Вы не участник' });
+    const ap = actor[0].permissions || {};
+    if (!ap.is_creator) return res.status(403).json({ error: 'Только создатель может передать права' });
+    const newOwnerPerms = { is_creator: true, is_admin: true, change_profile: true, delete_users: true, block_users: true, mute_users: true, appoint_admins: true, change_admin_perms: true };
+    await fetch(`${SUPA_URL}/rest/v1/chat_members?chat_id=eq.${chatId}&user_id=eq.${toId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ permissions: newOwnerPerms })
+    });
+    await fetch(`${SUPA_URL}/rest/v1/chat_members?chat_id=eq.${chatId}&user_id=eq.${fromId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ permissions: { is_creator: false, is_admin: false } })
+    });
+    await fetch(`${SUPA_URL}/rest/v1/chats?id=eq.${chatId}`, {
+      method: 'PATCH',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ owner_id: toId })
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/groups/remove-member', async (req, res) => {
+  try {
+    const { chatId, targetId, actorId } = req.body || {};
+    const actor = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}&user_id=eq.${actorId}`);
+    if (!actor || !actor.length) return res.status(403).json({ error: 'Вы не участник' });
+    const ap = actor[0].permissions || {};
+    if (!ap.is_creator && !ap.delete_users) return res.status(403).json({ error: 'Нет прав удалять участников' });
+    await fetch(`${SUPA_URL}/rest/v1/chat_members?chat_id=eq.${chatId}&user_id=eq.${targetId}`, {
+      method: 'DELETE',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/groups/delete', async (req, res) => {
+  try {
+    const { chatId, actorId } = req.body || {};
+    const actor = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}&user_id=eq.${actorId}`);
+    if (!actor || !actor.length) return res.status(403).json({ error: 'Вы не участник' });
+    const ap = actor[0].permissions || {};
+    if (!ap.is_creator) return res.status(403).json({ error: 'Только создатель может удалить группу' });
+    await fetch(`${SUPA_URL}/rest/v1/chats?id=eq.${chatId}`, {
+      method: 'DELETE',
+      headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+});
+
 const online = new Map();
 
 io.on('connection', (socket) => {
@@ -280,7 +399,7 @@ io.on('connection', (socket) => {
             }
           }
         }
-        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other });
+        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {} });
       }
       socket.emit('chats', list);
     } catch (e) { console.error('sendChats', e.message); }
