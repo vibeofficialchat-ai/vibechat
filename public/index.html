@@ -56,16 +56,7 @@ body.light .msg.own { background: #cfe3ff; }
 .dropdown div:hover { background: #22222e; }
 #limit-warning { color: #ffb86b; font-size: 13px; padding: 4px 12px; display: none; }
 #pin-error { color: #ff6b6b; font-size: 13px; padding: 4px 12px; display: none; }
-#settings-screen, #support-screen, #admin-screen, #group-screen {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  bottom: 52px;
-  background: #0f0f14;
-  z-index: 40;
-  display: none;
-  flex-direction: column;
-  overflow-y: auto;
-}
+#settings-screen, #support-screen, #admin-screen, #group-screen { position: absolute; top: 0; left: 0; right: 0; bottom: 52px; background: #0f0f14; z-index: 40; display: none; flex-direction: column; overflow-y: auto; }
 #settings-screen .inner, #support-screen .inner, #admin-screen .inner, #group-screen .inner { max-width: 600px; margin: 0 auto; width: 100%; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: 13px; color: #8a8aa0; }
@@ -90,6 +81,7 @@ body.light .field input, body.light .field textarea { background: #fff; color: #
 .group-member .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .group-member .perms { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .group-member .perms label { display: flex; align-items: center; gap: 4px; }
+.group-member .perms input:disabled { opacity: 0.5; }
 .admin-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .admin-tabs button { padding: 8px 12px; border-radius: 8px; border: 1px solid #2a2a3a; background: #1a1a24; color: #e6e6e6; cursor: pointer; font-size: 13px; }
 .admin-tabs button.active { background: #2b5278; color: #fff; }
@@ -227,12 +219,7 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
 <script src="/socket.io/socket.io.js"></script>
 <script>
 const socket = io();
-let me = null;
-let currentChatId = null;
-let chatsCache = {};
-let messagesCache = {};
-let pendingAvatar = null;
-let adminTab = 'users';
+let me = null, currentChatId = null, chatsCache = {}, messagesCache = {}, pendingAvatar = null, adminTab = 'users';
 
 const saved = localStorage.getItem('vibechat_session');
 if (saved) { try { me = JSON.parse(saved); applyTheme(me.theme || 'dark'); enterApp(); } catch {} }
@@ -252,8 +239,7 @@ document.getElementById('auth-form').onsubmit = async (e) => {
   const isReg = document.getElementById('reg-fields').style.display !== 'none';
   const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
-  const errEl = document.getElementById('auth-error');
-  errEl.textContent = '';
+  const errEl = document.getElementById('auth-error'); errEl.textContent = '';
   try {
     let res;
     if (isReg) {
@@ -265,10 +251,7 @@ document.getElementById('auth-form').onsubmit = async (e) => {
     }
     const data = await res.json();
     if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
-    me = data.user;
-    localStorage.setItem('vibechat_session', JSON.stringify(me));
-    applyTheme(me.theme || 'dark');
-    enterApp();
+    me = data.user; localStorage.setItem('vibechat_session', JSON.stringify(me)); applyTheme(me.theme || 'dark'); enterApp();
   } catch { errEl.textContent = 'Ошибка сети'; }
 };
 
@@ -276,30 +259,20 @@ function enterApp() {
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app').style.display = 'flex';
   socket.emit('auth', { userId: me.id });
-  refreshMe();
-  updateNavByRole();
+  refreshMe(); updateNavByRole();
 }
 
 async function refreshMe() {
-  try {
-    const res = await fetch('/api/me/' + me.id);
-    const data = await res.json();
-    if (data.user) { me = data.user; localStorage.setItem('vibechat_session', JSON.stringify(me)); applyTheme(me.theme || 'dark'); updateNavByRole(); }
-  } catch {}
+  try { const res = await fetch('/api/me/' + me.id); const data = await res.json(); if (data.user) { me = data.user; localStorage.setItem('vibechat_session', JSON.stringify(me)); applyTheme(me.theme || 'dark'); updateNavByRole(); } } catch {}
 }
 
 function updateNavByRole() {
   const nav = document.getElementById('bottom-nav');
-  const oldAdmin = document.getElementById('nav-admin');
-  if (oldAdmin) oldAdmin.remove();
+  const oldAdmin = document.getElementById('nav-admin'); if (oldAdmin) oldAdmin.remove();
   if (me && (me.role === 'admin' || me.role === 'agent')) {
-    const btn = document.createElement('button');
-    btn.className = 'nav-btn';
-    btn.id = 'nav-admin';
-    btn.dataset.tab = 'admin';
+    const btn = document.createElement('button'); btn.className = 'nav-btn'; btn.id = 'nav-admin'; btn.dataset.tab = 'admin';
     btn.textContent = me.role === 'admin' ? '👔' : '👔❗';
-    btn.onclick = () => openAdmin();
-    nav.appendChild(btn);
+    btn.onclick = () => openAdmin(); nav.appendChild(btn);
   }
 }
 
@@ -310,30 +283,23 @@ function renderChatList() {
   const chats = Object.values(chatsCache).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
   list.innerHTML = '';
   chats.forEach(c => {
-    const div = document.createElement('div');
-    div.className = 'chat-item' + (currentChatId === c.id ? ' active' : '');
+    const div = document.createElement('div'); div.className = 'chat-item' + (currentChatId === c.id ? ' active' : '');
     const title = c.other ? c.other.nickname : c.title;
     div.innerHTML = `<span style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.type === 'group' ? '👥 ' : ''}${title}</span></span>${c.pinned ? '<span class="pin">📌</span>' : ''}`;
-    div.onclick = () => openChat(c.id);
-    list.appendChild(div);
+    div.onclick = () => openChat(c.id); list.appendChild(div);
   });
 }
 
 function openChat(chatId) {
-  currentChatId = chatId;
-  document.body.classList.add('mobile-chat-open');
+  currentChatId = chatId; document.body.classList.add('mobile-chat-open');
   const chat = chatsCache[chatId];
   document.getElementById('chat-title').textContent = chat ? (chat.other ? chat.other.nickname : chat.title) : 'Чат';
-  document.getElementById('msg-input').disabled = false;
-  document.getElementById('send-btn').disabled = false;
-  socket.emit('open_chat', { chatId });
-  renderChatList();
-  document.getElementById('limit-warning').style.display = 'none';
+  document.getElementById('msg-input').disabled = false; document.getElementById('send-btn').disabled = false;
+  socket.emit('open_chat', { chatId }); renderChatList(); document.getElementById('limit-warning').style.display = 'none';
   document.getElementById('dd-group').style.display = (chat && chat.type === 'group') ? 'block' : 'none';
 }
 
 document.getElementById('back-btn').onclick = () => { document.body.classList.remove('mobile-chat-open'); currentChatId = null; };
-
 socket.on('chat_history', ({ chatId, messages }) => { messagesCache[chatId] = messages; if (currentChatId === chatId) renderMessages(); });
 socket.on('message', (msg) => { if (!messagesCache[msg.chat_id]) messagesCache[msg.chat_id] = []; messagesCache[msg.chat_id].push(msg); if (currentChatId === msg.chat_id) renderMessages(); });
 socket.on('messages_read', ({ chatId }) => { if (messagesCache[chatId]) { messagesCache[chatId].forEach(m => m.status = 'read'); if (currentChatId === chatId) renderMessages(); } });
@@ -342,15 +308,10 @@ socket.on('pin_error', () => { const el = document.getElementById('pin-error'); 
 socket.on('chat_cleared', ({ chatId }) => { messagesCache[chatId] = []; if (currentChatId === chatId) renderMessages(); });
 
 function renderMessages() {
-  const box = document.getElementById('messages');
-  const msgs = messagesCache[currentChatId] || [];
-  box.innerHTML = '';
+  const box = document.getElementById('messages'); const msgs = messagesCache[currentChatId] || []; box.innerHTML = '';
   msgs.forEach(m => {
-    const own = m.from_id === me.id;
-    const div = document.createElement('div');
-    div.className = 'msg' + (own ? ' own' : '');
-    let statusIcon = '';
-    if (own) { if (m.status === 'read') statusIcon = '<span class="status" style="color:#2ecc71;">✔</span>'; else statusIcon = '<span class="status" style="color:#e74c3c;">✔</span>'; }
+    const own = m.from_id === me.id; const div = document.createElement('div'); div.className = 'msg' + (own ? ' own' : '');
+    let statusIcon = ''; if (own) { if (m.status === 'read') statusIcon = '<span class="status" style="color:#2ecc71;">✔</span>'; else statusIcon = '<span class="status" style="color:#e74c3c;">✔</span>'; }
     div.innerHTML = `<div>${escapeHtml(m.text)}</div><div class="time">${new Date(m.created_at).toLocaleTimeString()} ${statusIcon}</div>`;
     box.appendChild(div);
   });
@@ -364,28 +325,18 @@ document.getElementById('msg-input').onkeydown = (e) => { if (e.key === 'Enter')
 
 let searchTimer;
 document.getElementById('search-input').oninput = (e) => {
-  clearTimeout(searchTimer);
-  const q = e.target.value.trim();
+  clearTimeout(searchTimer); const q = e.target.value.trim();
   if (!q) { document.getElementById('search-results').style.display = 'none'; return; }
   searchTimer = setTimeout(async () => {
-    const res = await fetch('/api/search?q=' + encodeURIComponent(q));
-    const data = await res.json();
-    const box = document.getElementById('search-results');
-    box.innerHTML = '';
+    const res = await fetch('/api/search?q=' + encodeURIComponent(q)); const data = await res.json();
+    const box = document.getElementById('search-results'); box.innerHTML = '';
     if (!data.users || !data.users.length) { box.style.display = 'none'; return; }
-    data.users.forEach(u => {
-      const div = document.createElement('div');
-      div.className = 'search-item';
-      div.innerHTML = `<div class="avatar">${u.avatar ? `<img src="${u.avatar}">` : u.nickname[0]}</div><div><div>${u.nickname}</div><div style="font-size:12px;color:#8a8aa0;">@${u.username}</div></div>`;
-      div.onclick = () => { socket.emit('start_dm', { otherId: u.id }); box.style.display = 'none'; document.getElementById('search-input').value = ''; };
-      box.appendChild(div);
-    });
+    data.users.forEach(u => { const div = document.createElement('div'); div.className = 'search-item'; div.innerHTML = `<div class="avatar">${u.avatar ? `<img src="${u.avatar}">` : u.nickname[0]}</div><div><div>${u.nickname}</div><div style="font-size:12px;color:#8a8aa0;">@${u.username}</div></div>`; div.onclick = () => { socket.emit('start_dm', { otherId: u.id }); box.style.display = 'none'; document.getElementById('search-input').value = ''; }; box.appendChild(div); });
     box.style.display = 'block';
   }, 300);
 };
 
 socket.on('dm_ready', ({ chatId }) => openChat(chatId));
-
 document.getElementById('chat-menu').onclick = () => { const dd = document.getElementById('chat-dropdown'); dd.style.display = dd.style.display === 'block' ? 'none' : 'block'; };
 document.getElementById('dd-pin').onclick = () => { const chat = chatsCache[currentChatId]; if (!chat) return; socket.emit('pin_chat', { chatId: currentChatId, pinned: !chat.pinned }); document.getElementById('chat-dropdown').style.display = 'none'; };
 document.getElementById('dd-block').onclick = () => { const chat = chatsCache[currentChatId]; if (chat && chat.other) socket.emit('block_user', { otherId: chat.other.id }); document.getElementById('chat-dropdown').style.display = 'none'; };
@@ -396,16 +347,13 @@ document.getElementById('dd-group').onclick = () => { document.getElementById('c
 
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.onclick = () => {
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active');
     const tab = btn.dataset.tab;
     document.getElementById('settings-screen').style.display = 'none';
     document.getElementById('support-screen').style.display = 'none';
     document.getElementById('admin-screen').style.display = 'none';
     document.getElementById('group-screen').style.display = 'none';
-    if (tab === 'settings') openSettings();
-    else if (tab === 'support') openSupport();
-    else if (tab === 'admin') openAdmin();
+    if (tab === 'settings') openSettings(); else if (tab === 'support') openSupport(); else if (tab === 'admin') openAdmin();
   };
 });
 
@@ -424,16 +372,7 @@ function renderSettingsAvatar() { const box = document.getElementById('settings-
 document.getElementById('avatar-file').onchange = (e) => {
   const file = e.target.files[0]; if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas'); const max = 200; let w = img.width, h = img.height;
-      if (w > h) { if (w > max) { h = h * max / w; w = max; } } else { if (h > max) { w = w * max / h; h = max; } }
-      canvas.width = w; canvas.height = h; canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      pendingAvatar = canvas.toDataURL('image/jpeg', 0.7); renderSettingsAvatar();
-    };
-    img.src = reader.result;
-  };
+  reader.onload = () => { const img = new Image(); img.onload = () => { const canvas = document.createElement('canvas'); const max = 200; let w = img.width, h = img.height; if (w > h) { if (w > max) { h = h * max / w; w = max; } } else { if (h > max) { w = w * max / h; h = max; } } canvas.width = w; canvas.height = h; canvas.getContext('2d').drawImage(img, 0, 0, w, h); pendingAvatar = canvas.toDataURL('image/jpeg', 0.7); renderSettingsAvatar(); }; img.src = reader.result; };
   reader.readAsDataURL(file);
 };
 
@@ -441,20 +380,13 @@ document.getElementById('save-profile').onclick = async () => {
   const errEl = document.getElementById('settings-error'); errEl.textContent = '';
   const payload = { id: me.id, nickname: document.getElementById('set-nickname').value.trim(), username: document.getElementById('set-username').value.trim().replace(/^@/, ''), bio: document.getElementById('set-bio').value.trim(), theme: document.getElementById('set-theme').checked ? 'dark' : 'light', hide_online_time: document.getElementById('set-hide-online').checked };
   if (pendingAvatar) payload.avatar = pendingAvatar;
-  try {
-    const res = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
-    me = data.user; pendingAvatar = null; localStorage.setItem('vibechat_session', JSON.stringify(me)); applyTheme(me.theme || 'dark');
-    errEl.style.color = '#2ecc71'; errEl.textContent = 'Сохранено'; setTimeout(() => errEl.textContent = '', 2000);
-  } catch { errEl.textContent = 'Ошибка сети'; }
+  try { const res = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const data = await res.json(); if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; } me = data.user; pendingAvatar = null; localStorage.setItem('vibechat_session', JSON.stringify(me)); applyTheme(me.theme || 'dark'); errEl.style.color = '#2ecc71'; errEl.textContent = 'Сохранено'; setTimeout(() => errEl.textContent = '', 2000); } catch { errEl.textContent = 'Ошибка сети'; }
 };
 
 document.getElementById('logout-btn').onclick = () => { localStorage.removeItem('vibechat_session'); location.reload(); };
 
 function openSupport() {
-  document.getElementById('support-screen').style.display = 'flex';
-  document.getElementById('support-dot').style.display = 'none';
+  document.getElementById('support-screen').style.display = 'flex'; document.getElementById('support-dot').style.display = 'none';
   const isStaff = me.role === 'admin' || me.role === 'agent';
   document.getElementById('support-user-box').style.display = isStaff ? 'none' : 'flex';
   document.getElementById('support-agent-box').style.display = isStaff ? 'flex' : 'none';
@@ -463,33 +395,20 @@ function openSupport() {
 }
 
 document.getElementById('support-send').onclick = async () => {
-  const text = document.getElementById('support-text').value.trim(); const err = document.getElementById('support-error'); err.textContent = '';
-  if (!text) return;
-  const res = await fetch('/api/support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: me.id, text }) });
-  const data = await res.json();
+  const text = document.getElementById('support-text').value.trim(); const err = document.getElementById('support-error'); err.textContent = ''; if (!text) return;
+  const res = await fetch('/api/support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: me.id, text }) }); const data = await res.json();
   if (!res.ok) { err.textContent = data.error || 'Ошибка'; return; }
-  document.getElementById('support-text').value = '';
-  err.style.color = '#2ecc71'; err.textContent = 'Обращение отправлено'; setTimeout(() => err.textContent = '', 2000);
-  loadUserDialog();
+  document.getElementById('support-text').value = ''; err.style.color = '#2ecc71'; err.textContent = 'Обращение отправлено'; setTimeout(() => err.textContent = '', 2000); loadUserDialog();
 };
 
 async function loadUserDialog() {
   const box = document.getElementById('support-user-dialog'); box.innerHTML = ''; box.style.display = 'none';
-  try {
-    const tickets = await fetch('/api/support/tickets'); const data = await tickets.json();
-    const my = (data.tickets || []).filter(t => t.user_id === me.id);
-    if (!my.length) return;
-    const ticket = my[0];
-    const msgsRes = await fetch('/api/support/messages/' + ticket.id); const msgsData = await msgsRes.json();
-    box.style.display = 'flex';
-    msgsData.messages.forEach(m => { const div = document.createElement('div'); div.className = 'msg' + (m.sender_id === me.id ? ' own' : ''); div.innerHTML = `<div>${escapeHtml(m.text)}</div>`; box.appendChild(div); });
-  } catch {}
+  try { const tickets = await fetch('/api/support/tickets'); const data = await tickets.json(); const my = (data.tickets || []).filter(t => t.user_id === me.id); if (!my.length) return; const ticket = my[0]; const msgsRes = await fetch('/api/support/messages/' + ticket.id); const msgsData = await msgsRes.json(); box.style.display = 'flex'; msgsData.messages.forEach(m => { const div = document.createElement('div'); div.className = 'msg' + (m.sender_id === me.id ? ' own' : ''); div.innerHTML = `<div>${escapeHtml(m.text)}</div>`; box.appendChild(div); }); } catch {}
 }
 
 async function loadTickets() {
   const box = document.getElementById('support-agent-box'); box.innerHTML = 'Загрузка...';
-  const res = await fetch('/api/support/tickets'); const data = await res.json();
-  box.innerHTML = '';
+  const res = await fetch('/api/support/tickets'); const data = await res.json(); box.innerHTML = '';
   if (!data.tickets || !data.tickets.length) { box.textContent = 'Нет открытых обращений'; return; }
   data.tickets.forEach(t => {
     const div = document.createElement('div'); div.className = 'ticket'; const u = t.user || {};
@@ -499,8 +418,7 @@ async function loadTickets() {
 }
 
 async function loadTicketMessages(ticketId) {
-  const res = await fetch('/api/support/messages/' + ticketId); const data = await res.json();
-  const box = document.getElementById('msgs-' + ticketId); if (!box) return; box.innerHTML = '';
+  const res = await fetch('/api/support/messages/' + ticketId); const data = await res.json(); const box = document.getElementById('msgs-' + ticketId); if (!box) return; box.innerHTML = '';
   (data.messages || []).forEach(m => { const div = document.createElement('div'); div.style.cssText = 'padding:6px 10px;border-radius:8px;background:' + (m.sender_id === me.id ? '#2b5278' : '#1f1f2e') + ';align-self:' + (m.sender_id === me.id ? 'flex-end' : 'flex-start') + ';max-width:85%;'; div.textContent = m.text; box.appendChild(div); });
 }
 
@@ -512,45 +430,23 @@ async function sendSupportReply(ticketId) {
 
 async function closeTicket(id) { await fetch('/api/support/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticketId: id }) }); loadTickets(); }
 
-// АДМИНКА с вкладками
 async function openAdmin() {
   document.getElementById('admin-screen').style.display = 'flex';
-  const tabs = document.getElementById('admin-tabs');
-  tabs.innerHTML = '';
-  const tabDefs = me.role === 'admin'
-    ? [{ id: 'users', label: 'Пользователи' }, { id: 'agents', label: 'Агенты' }, { id: 'reports', label: 'Жалобы агентов' }]
-    : [{ id: 'reports', label: 'Жалобы агентов' }];
-  tabDefs.forEach(td => {
-    const b = document.createElement('button');
-    b.textContent = td.label;
-    b.className = adminTab === td.id ? 'active' : '';
-    b.onclick = () => { adminTab = td.id; openAdmin(); };
-    tabs.appendChild(b);
-  });
-  const box = document.getElementById('admin-content');
-  box.innerHTML = 'Загрузка...';
-
+  const tabs = document.getElementById('admin-tabs'); tabs.innerHTML = '';
+  const tabDefs = me.role === 'admin' ? [{ id: 'users', label: 'Пользователи' }, { id: 'agents', label: 'Агенты' }, { id: 'reports', label: 'Жалобы агентов' }] : [{ id: 'reports', label: 'Жалобы агентов' }];
+  tabDefs.forEach(td => { const b = document.createElement('button'); b.textContent = td.label; b.className = adminTab === td.id ? 'active' : ''; b.onclick = () => { adminTab = td.id; openAdmin(); }; tabs.appendChild(b); });
+  const box = document.getElementById('admin-content'); box.innerHTML = 'Загрузка...';
   if (adminTab === 'reports') {
-    const res = await fetch('/api/agent-reports'); const data = await res.json();
-    box.innerHTML = '';
+    const res = await fetch('/api/agent-reports'); const data = await res.json(); box.innerHTML = '';
     if (!data.reports || !data.reports.length) { box.textContent = 'Жалоб от агентов пока нет'; return; }
-    data.reports.forEach(r => {
-      const div = document.createElement('div'); div.className = 'admin-row';
-      const a = r.agent || {};
-      div.innerHTML = `<div class="info"><b>${escapeHtml(a.nickname || 'Агент')}</b> <span style="font-size:12px;color:#8a8aa0;">@${escapeHtml(a.username || '')} · ${new Date(r.created_at).toLocaleString()}</span></div><div>${escapeHtml(r.text)}</div>`;
-      box.appendChild(div);
-    });
+    data.reports.forEach(r => { const div = document.createElement('div'); div.className = 'admin-row'; const a = r.agent || {}; div.innerHTML = `<div class="info"><b>${escapeHtml(a.nickname || 'Агент')}</b> <span style="font-size:12px;color:#8a8aa0;">@${escapeHtml(a.username || '')} · ${new Date(r.created_at).toLocaleString()}</span></div><div>${escapeHtml(r.text)}</div>`; box.appendChild(div); });
     return;
   }
-
-  const res = await fetch('/api/admin/users'); const data = await res.json();
-  box.innerHTML = '';
-  let users = data.users || [];
-  if (adminTab === 'agents') users = users.filter(u => u.role === 'agent' || u.role === 'admin');
+  const res = await fetch('/api/admin/users'); const data = await res.json(); box.innerHTML = '';
+  let users = data.users || []; if (adminTab === 'agents') users = users.filter(u => u.role === 'agent' || u.role === 'admin');
   users.forEach(u => {
     const div = document.createElement('div'); div.className = 'admin-row';
-    const banned = u.banned_until && new Date(u.banned_until) > new Date();
-    const muted = u.support_muted_until && new Date(u.support_muted_until) > new Date();
+    const banned = u.banned_until && new Date(u.banned_until) > new Date(); const muted = u.support_muted_until && new Date(u.support_muted_until) > new Date();
     div.innerHTML = `<div class="info"><b>${escapeHtml(u.nickname)}</b> <span style="font-size:12px;color:#8a8aa0;">@${escapeHtml(u.username)} · ${u.role} · ID ${u.id}</span><span style="font-size:12px;color:${banned ? '#e74c3c' : '#2ecc71'};">${banned ? 'Забанен до ' + new Date(u.banned_until).toLocaleString() : 'Не забанен'}</span><span style="font-size:12px;color:${muted ? '#e74c3c' : '#2ecc71'};">${muted ? 'Мут поддержки до ' + new Date(u.support_muted_until).toLocaleString() : 'Поддержка доступна'}</span></div><div class="actions"><button onclick="banUser(${u.id})" class="danger">Бан</button><button onclick="unbanUser(${u.id})">Разбан</button><button onclick="muteSupport(${u.id})" class="warn">Мут поддержки</button><button onclick="setAgent(${u.id}, 'agent')">Сделать агентом</button><button onclick="setAgent(${u.id}, 'user')">Снять агента</button></div>`;
     box.appendChild(div);
   });
@@ -561,7 +457,6 @@ async function unbanUser(id) { await fetch('/api/admin/unban', { method: 'POST',
 async function muteSupport(id) { const days = prompt('На сколько дней запретить писать в поддержку?', '3'); if (!days) return; const reason = prompt('Причина:', 'Спам') || ''; const until = new Date(Date.now() + Number(days) * 86400000).toISOString(); await fetch('/api/admin/mute-support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id, until, reason }) }); openAdmin(); }
 async function setAgent(id, role) { await fetch('/api/admin/set-role', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id, role }) }); openAdmin(); }
 
-// ГРУППЫ
 document.getElementById('new-group-btn').onclick = async () => {
   const title = prompt('Название новой группы:'); if (!title) return;
   const res = await fetch('/api/groups/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerId: me.id, title }) });
@@ -569,36 +464,47 @@ document.getElementById('new-group-btn').onclick = async () => {
   socket.emit('auth', { userId: me.id }); openChat(data.chat.id);
 };
 
+// ГРУППЫ: права в UI
 async function openGroupSettings(chatId) {
   const screen = document.getElementById('group-screen'); screen.style.display = 'flex';
-  const res = await fetch('/api/groups/' + chatId + '/info'); const data = await res.json();
-  if (!data.chat) return;
+  const res = await fetch('/api/groups/' + chatId + '/info'); const data = await res.json(); if (!data.chat) return;
+  const myMember = (data.members || []).find(m => m.user_id === me.id);
+  const myPerms = (myMember && myMember.permissions) || {};
+  const canChangeProfile = myPerms.is_creator || myPerms.change_profile;
+  const canAppoint = myPerms.is_creator || myPerms.appoint_admins;
+  const canDelete = myPerms.is_creator || myPerms.delete_users;
+  const canDeleteGroup = myPerms.is_creator;
+
   document.getElementById('group-title-input').value = data.chat.title || '';
+  document.getElementById('group-title-input').disabled = !canChangeProfile;
+  document.getElementById('group-save-title').disabled = !canChangeProfile;
+  document.getElementById('group-add-btn').disabled = !canAppoint && !canDelete;
+  document.getElementById('group-add-input').disabled = !canAppoint && !canDelete;
+  document.getElementById('group-delete-btn').disabled = !canDeleteGroup;
+
   const list = document.getElementById('group-members-list'); list.innerHTML = '';
   (data.members || []).forEach(m => {
     const u = m.user || {}; const p = m.permissions || {};
+    const isSelf = m.user_id === me.id;
+    const canEditThis = canAppoint && !(p.is_creator && !myPerms.is_creator);
     const div = document.createElement('div'); div.className = 'group-member';
-    div.innerHTML = `<div class="row"><b>${escapeHtml(u.nickname || '')}</b> <span style="font-size:12px;color:#8a8aa0;">@${escapeHtml(u.username || '')} ${p.is_creator ? '· создатель' : (p.is_admin ? '· админ' : '')}</span>${p.is_creator ? '' : `<button class="btn" style="padding:6px 10px;background:#e74c3c;" onclick="removeGroupMember(${chatId}, ${m.user_id})">Удалить</button>`}</div><div class="perms"><label><input type="checkbox" ${p.change_profile ? 'checked' : ''} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'change_profile', this.checked)"> Профиль группы</label><label><input type="checkbox" ${p.delete_users ? 'checked' : ''} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'delete_users', this.checked)"> Удалять людей</label><label><input type="checkbox" ${p.block_users ? 'checked' : ''} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'block_users', this.checked)"> Блокировать</label><label><input type="checkbox" ${p.mute_users ? 'checked' : ''} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'mute_users', this.checked)"> Запрет писать</label><label><input type="checkbox" ${p.appoint_admins ? 'checked' : ''} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'appoint_admins', this.checked)"> Назначать админов</label><label><input type="checkbox" ${p.change_admin_perms ? 'checked' : ''} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'change_admin_perms', this.checked)"> Менять права админов</label></div>${p.is_creator ? '' : `<button class="btn" style="padding:6px 10px;" onclick="transferGroup(${chatId}, ${m.user_id})">Передать права создателя</button>`}`;
+    div.innerHTML = `<div class="row"><b>${escapeHtml(u.nickname || '')}</b> <span style="font-size:12px;color:#8a8aa0;">@${escapeHtml(u.username || '')} ${p.is_creator ? '· создатель' : (p.is_admin ? '· админ' : '')}</span>${(!p.is_creator && canDelete && !isSelf) ? `<button class="btn" style="padding:6px 10px;background:#e74c3c;" onclick="removeGroupMember(${chatId}, ${m.user_id})">Удалить</button>` : ''}</div>
+    <div class="perms">
+      <label><input type="checkbox" ${p.change_profile ? 'checked' : ''} ${canEditThis ? '' : 'disabled'} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'change_profile', this.checked)"> Профиль группы</label>
+      <label><input type="checkbox" ${p.delete_users ? 'checked' : ''} ${canEditThis ? '' : 'disabled'} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'delete_users', this.checked)"> Удалять людей</label>
+      <label><input type="checkbox" ${p.block_users ? 'checked' : ''} ${canEditThis ? '' : 'disabled'} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'block_users', this.checked)"> Блокировать</label>
+      <label><input type="checkbox" ${p.mute_users ? 'checked' : ''} ${canEditThis ? '' : 'disabled'} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'mute_users', this.checked)"> Запрет писать</label>
+      <label><input type="checkbox" ${p.appoint_admins ? 'checked' : ''} ${canEditThis ? '' : 'disabled'} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'appoint_admins', this.checked)"> Назначать админов</label>
+      <label><input type="checkbox" ${p.change_admin_perms ? 'checked' : ''} ${canEditThis ? '' : 'disabled'} onchange="setGroupPerm(${chatId}, ${m.user_id}, 'change_admin_perms', this.checked)"> Менять права админов</label>
+      <label><input type="checkbox" ${p.is_admin ? 'checked' : ''} ${(myPerms.is_creator && !p.is_creator) ? '' : 'disabled'} onchange="toggleGroupAdmin(${chatId}, ${m.user_id}, this.checked)"> Админ группы</label>
+    </div>
+    ${(myPerms.is_creator && !p.is_creator) ? `<button class="btn" style="padding:6px 10px;" onclick="transferGroup(${chatId}, ${m.user_id})">Передать права создателя</button>` : ''}`;
     list.appendChild(div);
   });
-  document.getElementById('group-save-title').onclick = async () => {
-    const title = document.getElementById('group-title-input').value.trim(); if (!title) return;
-    const r = await fetch('/api/groups/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, title, actorId: me.id }) });
-    const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); else socket.emit('auth', { userId: me.id });
-  };
-  document.getElementById('group-add-btn').onclick = async () => {
-    const q = document.getElementById('group-add-input').value.trim().replace(/^@/, ''); if (!q) return;
-    const sr = await fetch('/api/search?q=' + encodeURIComponent(q)); const sd = await sr.json();
-    if (!sd.users || !sd.users.length) { alert('Пользователь не найден'); return; }
-    const u = sd.users[0];
-    await fetch('/api/groups/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, userId: u.id }) });
-    document.getElementById('group-add-input').value = ''; openGroupSettings(chatId);
-  };
-  document.getElementById('group-delete-btn').onclick = async () => {
-    if (!confirm('Удалить группу?')) return;
-    const r = await fetch('/api/groups/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, actorId: me.id }) });
-    const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); else { screen.style.display = 'none'; socket.emit('auth', { userId: me.id }); }
-  };
+
+  document.getElementById('group-save-title').onclick = async () => { const title = document.getElementById('group-title-input').value.trim(); if (!title) return; const r = await fetch('/api/groups/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, title, actorId: me.id }) }); const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); else socket.emit('auth', { userId: me.id }); };
+  document.getElementById('group-add-btn').onclick = async () => { const q = document.getElementById('group-add-input').value.trim().replace(/^@/, ''); if (!q) return; const sr = await fetch('/api/search?q=' + encodeURIComponent(q)); const sd = await sr.json(); if (!sd.users || !sd.users.length) { alert('Пользователь не найден'); return; } const u = sd.users[0]; const r = await fetch('/api/groups/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, userId: u.id, actorId: me.id }) }); const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); document.getElementById('group-add-input').value = ''; openGroupSettings(chatId); };
+  document.getElementById('group-delete-btn').onclick = async () => { if (!confirm('Удалить группу?')) return; const r = await fetch('/api/groups/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, actorId: me.id }) }); const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); else { screen.style.display = 'none'; socket.emit('auth', { userId: me.id }); } };
   document.getElementById('group-close-btn').onclick = () => { screen.style.display = 'none'; };
 }
 
@@ -606,7 +512,17 @@ async function setGroupPerm(chatId, userId, key, value) {
   const info = await fetch('/api/groups/' + chatId + '/info').then(r => r.json());
   const m = (info.members || []).find(x => x.user_id === userId);
   const perms = { ...(m && m.permissions ? m.permissions : {}), [key]: value };
-  await fetch('/api/groups/set-perms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, targetId: userId, actorId: me.id, permissions: perms }) });
+  const r = await fetch('/api/groups/set-perms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, targetId: userId, actorId: me.id, permissions: perms }) });
+  const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка');
+  openGroupSettings(chatId);
+}
+
+async function toggleGroupAdmin(chatId, userId, isAdmin) {
+  const info = await fetch('/api/groups/' + chatId + '/info').then(r => r.json());
+  const m = (info.members || []).find(x => x.user_id === userId);
+  const perms = { ...(m && m.permissions ? m.permissions : {}), is_admin: isAdmin };
+  const r = await fetch('/api/groups/set-perms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, targetId: userId, actorId: me.id, permissions: perms }) });
+  const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка');
   openGroupSettings(chatId);
 }
 
@@ -622,10 +538,7 @@ async function removeGroupMember(chatId, targetId) {
   const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); else openGroupSettings(chatId);
 }
 
-setInterval(async () => {
-  if (!me || (me.role !== 'agent' && me.role !== 'admin')) return;
-  try { const res = await fetch('/api/support/tickets'); const data = await res.json(); const dot = document.getElementById('support-dot'); dot.style.display = (data.tickets && data.tickets.length) ? 'block' : 'none'; } catch {}
-}, 15000);
+setInterval(async () => { if (!me || (me.role !== 'agent' && me.role !== 'admin')) return; try { const res = await fetch('/api/support/tickets'); const data = await res.json(); const dot = document.getElementById('support-dot'); dot.style.display = (data.tickets && data.tickets.length) ? 'block' : 'none'; } catch {} }, 15000);
 </script>
 </body>
 </html>
