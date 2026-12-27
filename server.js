@@ -33,7 +33,6 @@ async function ensureAdmin() {
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json({ limit: '5mb' }));
 
-// --- API ---
 app.post('/api/register', async (req, res) => {
   try {
     const { email, password, username, nickname } = req.body || {};
@@ -45,7 +44,7 @@ app.post('/api/register', async (req, res) => {
     const chat = await sb('chats', 'POST', { type: 'notes', title: 'Заметки', owner_id: user.id });
     await sb('chat_members', 'POST', { chat_id: chat[0].id, user_id: user.id, pinned: true });
     res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role || 'user', avatar: user.avatar || '', bio: user.bio || '', theme: user.theme || 'dark', hide_online_time: !!user.hide_online_time } });
-  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
 app.post('/api/login', async (req, res) => {
@@ -98,7 +97,6 @@ app.get('/api/search', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Ошибка поиска' }); }
 });
 
-// --- ПОДДЕРЖКА ---
 app.post('/api/support', async (req, res) => {
   try {
     const { userId, text } = req.body || {};
@@ -108,9 +106,13 @@ app.post('/api/support', async (req, res) => {
     const u = users[0];
     if (u.support_muted_until && new Date(u.support_muted_until) > new Date()) return res.status(403).json({ error: `Вам запрещено писать в поддержку до ${new Date(u.support_muted_until).toLocaleString()}` });
     const ticket = (await sb('support_tickets', 'POST', { user_id: userId, text }))[0];
-    await sb('support_messages', 'POST', { ticket_id: ticket.id, sender_id: userId, text });
+    const msg = (await sb('support_messages', 'POST', { ticket_id: ticket.id, sender_id: userId, text }))[0];
+
+    // оповещаем агентов/админов о новом обращении
+    const staff = await sb('users', 'GET', null, `?role=in.(agent,admin)`);
+    for (const s of staff || []) io.to('u:' + s.id).emit('support_new_ticket', { ticket });
     res.json({ ticket });
-  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
 app.get('/api/support/tickets', async (req, res) => {
@@ -136,7 +138,16 @@ app.post('/api/support/reply', async (req, res) => {
     if (!ticketId || !senderId || !text) return res.status(400).json({ error: 'Заполните поля' });
     const m = (await sb('support_messages', 'POST', { ticket_id: ticketId, sender_id: senderId, text }))[0];
     const t = await sb('support_tickets', 'GET', null, `?id=eq.${ticketId}`);
-    if (t && t.length && !t[0].agent_id) await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ agent_id: senderId }) });
+    if (t && t.length) {
+      if (!t[0].agent_id) await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ agent_id: senderId }) });
+      // оповещаем пользователя тикета
+      io.to('u:' + t[0].user_id).emit('support_message', { ticketId, message: m });
+      // оповещаем агентов, если ответил пользователь
+      if (senderId === t[0].user_id) {
+        const staff = await sb('users', 'GET', null, `?role=in.(agent,admin)`);
+        for (const s of staff || []) io.to('u:' + s.id).emit('support_message', { ticketId, message: m });
+      }
+    }
     res.json({ message: m });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
@@ -145,11 +156,11 @@ app.post('/api/support/close', async (req, res) => {
   try {
     const { ticketId } = req.body || {};
     await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'closed' }) });
+    io.emit('support_ticket_closed', { ticketId });
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
-// --- АДМИН ---
 app.get('/api/admin/users', async (req, res) => {
   try {
     const users = await sb('users', 'GET', null, `?order=id.asc`);
@@ -161,7 +172,6 @@ app.post('/api/admin/unban', async (req, res) => { try { const { userId } = req.
 app.post('/api/admin/mute-support', async (req, res) => { try { const { userId, until, reason } = req.body || {}; await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${userId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ support_muted_until: until, support_mute_reason: reason }) }); res.json({ ok: true }); } catch (e) { res.status(500).json({ error: 'Ошибка' }); } });
 app.post('/api/admin/set-role', async (req, res) => { try { const { userId, role } = req.body || {}; await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${userId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ role }) }); res.json({ ok: true }); } catch (e) { res.status(500).json({ error: 'Ошибка' }); } });
 
-// --- ГРУППЫ: строгие проверки ---
 app.post('/api/groups/create', async (req, res) => {
   try {
     const { ownerId, title } = req.body || {};
@@ -197,8 +207,30 @@ app.post('/api/groups/add', async (req, res) => {
     const exists = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}&user_id=eq.${userId}`);
     if (exists && exists.length) return res.status(400).json({ error: 'Уже в группе' });
     await sb('chat_members', 'POST', { chat_id: chatId, user_id: userId, permissions: {} });
+
+    // пушим новому участнику его список чатов
+    try {
+      const memberships = await sb('chat_members', 'GET', null, `?user_id=eq.${userId}`);
+      const list = [];
+      for (const m of memberships || []) {
+        const chats = await sb('chats', 'GET', null, `?id=eq.${m.chat_id}`);
+        if (!chats || !chats.length) continue;
+        const chat = chats[0];
+        let title = chat.title, other = null;
+        if (chat.type === 'dm') {
+          const others = await sb('chat_members', 'GET', null, `?chat_id=eq.${chat.id}&user_id=neq.${userId}`);
+          if (others && others.length) {
+            const u = await sb('users', 'GET', null, `?id=eq.${others[0].user_id}`);
+            if (u && u.length) { other = { id: u[0].id, username: u[0].username, nickname: u[0].nickname, avatar: u[0].avatar || '' }; title = u[0].nickname; }
+          }
+        }
+        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {} });
+      }
+      io.to('u:' + userId).emit('chats', list);
+    } catch (e) { console.error('add notify', e.message); }
+
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка' }); }
 });
 
 app.post('/api/groups/update-profile', async (req, res) => {
@@ -224,7 +256,6 @@ app.post('/api/groups/set-perms', async (req, res) => {
     const tp = target[0].permissions || {};
     if (tp.is_creator && !ap.is_creator) return res.status(403).json({ error: 'Нельзя менять права создателя' });
     if (!ap.is_creator && !ap.appoint_admins && !ap.change_admin_perms) return res.status(403).json({ error: 'Нет прав менять права' });
-    // обычный участник не может назначать is_creator / is_admin / is_creator
     if (!ap.is_creator && (permissions.is_creator || permissions.is_admin)) return res.status(403).json({ error: 'Только создатель может назначать админов' });
     await fetch(`${SUPA_URL}/rest/v1/chat_members?chat_id=eq.${chatId}&user_id=eq.${targetId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ permissions }) });
     res.json({ ok: true });
@@ -274,7 +305,6 @@ app.post('/api/groups/delete', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
 });
 
-// --- SOCKET.IO: исправлено (без двойной отправки) ---
 const online = new Map();
 
 io.on('connection', (socket) => {
@@ -349,7 +379,6 @@ io.on('connection', (socket) => {
         if (pending && pending.length >= 3) { socket.emit('limit_error', { chatId }); return; }
       }
       const msg = (await sb('messages', 'POST', { chat_id: chatId, from_id: myId, text: String(text).slice(0, 2000), status: 'sent' }))[0];
-      // Отправляем ОДИН раз всем участникам через их личные комнаты
       const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
       const sent = new Set();
       for (const m of members || []) {
