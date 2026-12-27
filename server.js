@@ -34,12 +34,12 @@ async function sb(pathname, method = 'GET', body = null, query = '') {
   if (!res.ok) {
     const err = new Error('Supabase error ' + res.status);
     err.data = data;
+    console.error('SB ERROR:', method, pathname, query, data);
     throw err;
   }
   return data;
 }
 
-// создаём админа при старте
 async function ensureAdmin() {
   try {
     const existing = await sb('users', 'GET', null, '?email=eq.vibeofficialchat@gmail.com');
@@ -61,7 +61,6 @@ async function ensureAdmin() {
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json());
 
-// REST для регистрации/входа (чтобы не гонять пароль через сокет)
 app.post('/api/register', async (req, res) => {
   try {
     const { email, password, username, nickname } = req.body || {};
@@ -81,7 +80,6 @@ app.post('/api/register', async (req, res) => {
     });
     const user = inserted[0];
 
-    // создаём чат "Заметки" для этого пользователя
     const chat = await sb('chats', 'POST', {
       type: 'notes',
       title: 'Заметки',
@@ -127,30 +125,10 @@ app.get('/api/search', async (req, res) => {
   }
 });
 
-app.get('/api/me/:id', async (req, res) => {
-  try {
-    const users = await sb('users', 'GET', null, `?id=eq.${encodeURIComponent(req.params.id)}`);
-    if (!users || !users.length) return res.status(404).json({ error: 'not found' });
-    const u = users[0];
-    res.json({ user: { id: u.id, email: u.email, username: u.username, nickname: u.nickname, avatar: u.avatar || '', role: u.role, bio: u.bio || '', theme: u.theme || 'dark' } });
-  } catch {
-    res.status(500).json({ error: 'Ошибка' });
-  }
-});
-
-// Socket.IO для реального времени
-const online = new Map(); // userId -> socket.id
+const online = new Map();
 
 io.on('connection', (socket) => {
   let myId = null;
-
-  socket.on('auth', async ({ userId }) => {
-    if (!userId) return;
-    myId = userId;
-    online.set(userId, socket.id);
-    socket.join('u:' + userId);
-    await sendChats(userId);
-  });
 
   async function sendChats(userId) {
     try {
@@ -186,21 +164,43 @@ io.on('connection', (socket) => {
     }
   }
 
+  socket.on('auth', async ({ userId }) => {
+    if (!userId) return;
+    myId = userId;
+    online.set(userId, socket.id);
+    socket.join('u:' + userId);
+    await sendChats(userId);
+  });
+
   socket.on('open_chat', async ({ chatId }) => {
     try {
+      socket.join('chat:' + chatId);
       const msgs = await sb('messages', 'GET', null, `?chat_id=eq.${chatId}&order=created_at.asc&limit=500`);
       socket.emit('chat_history', { chatId, messages: msgs || [] });
-      // помечаем сообщения как прочитанные
-      await sb('messages', 'PATCH', { status: 'read' }, `?chat_id=eq.${chatId}&from_id=neq.${myId}&status=eq.sent`);
-      io.to('chat:' + chatId).emit('messages_read', { chatId });
+
+      const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
+      for (const m of members || []) {
+        io.to('u:' + m.user_id).emit('messages_read', { chatId });
+      }
+
+      const url = `${SUPA_URL}/rest/v1/messages?chat_id=eq.${chatId}&from_id=neq.${myId}&status=eq.sent`;
+      await fetch(url, {
+        method: 'PATCH',
+        headers: {
+          apikey: SUPA_KEY,
+          Authorization: `Bearer ${SUPA_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({ status: 'read' })
+      });
     } catch (e) {
-      console.error(e.data || e);
+      console.error('open_chat error', e.data || e);
     }
   });
 
   socket.on('start_dm', async ({ otherId }) => {
     try {
-      // проверяем, есть ли уже личный чат
       const myChats = await sb('chat_members', 'GET', null, `?user_id=eq.${myId}`);
       for (const m of myChats || []) {
         const chats = await sb('chats', 'GET', null, `?id=eq.${m.chat_id}&type=eq.dm`);
@@ -220,7 +220,7 @@ io.on('connection', (socket) => {
       socket.emit('dm_ready', { chatId: chat[0].id });
       await sendChats(myId);
     } catch (e) {
-      console.error(e.data || e);
+      console.error('start_dm error', e.data || e);
     }
   });
 
@@ -233,12 +233,13 @@ io.on('connection', (socket) => {
         status: 'sent'
       });
       const msg = msgs[0];
+      io.to('chat:' + chatId).emit('message', msg);
       const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
       for (const m of members || []) {
         io.to('u:' + m.user_id).emit('message', msg);
       }
     } catch (e) {
-      console.error(e.data || e);
+      console.error('message error', e.data || e);
     }
   });
 
