@@ -61,7 +61,6 @@ app.post('/api/register', async (req, res) => {
 
     const inserted = await sb('users', 'POST', { email, password, username, nickname });
     const user = inserted[0];
-
     const chat = await sb('chats', 'POST', { type: 'notes', title: 'Заметки', owner_id: user.id });
     await sb('chat_members', 'POST', { chat_id: chat[0].id, user_id: user.id, pinned: true });
 
@@ -75,11 +74,9 @@ app.post('/api/login', async (req, res) => {
     const users = await sb('users', 'GET', null, `?email=eq.${encodeURIComponent(email)}&password=eq.${encodeURIComponent(password)}`);
     if (!users || users.length === 0) return res.status(400).json({ error: 'Неверная почта или пароль' });
     const user = users[0];
-
     if (user.banned_until && new Date(user.banned_until) > new Date()) {
       return res.status(403).json({ error: `Вы забанены до ${new Date(user.banned_until).toLocaleString()}. Причина: ${user.ban_reason || 'не указана'}` });
     }
-
     res.json({ user: { id: user.id, email: user.email, username: user.username, nickname: user.nickname, role: user.role, avatar: user.avatar || '', bio: user.bio || '', theme: user.theme || 'dark', hide_online_time: !!user.hide_online_time } });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
@@ -110,8 +107,7 @@ app.post('/api/profile', async (req, res) => {
     if (theme !== undefined) patch.theme = theme;
     if (hide_online_time !== undefined) patch.hide_online_time = hide_online_time;
 
-    const url = `${SUPA_URL}/rest/v1/users?id=eq.${id}`;
-    const r = await fetch(url, {
+    const r = await fetch(`${SUPA_URL}/rest/v1/users?id=eq.${id}`, {
       method: 'PATCH',
       headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
       body: JSON.stringify(patch)
@@ -133,6 +129,7 @@ app.get('/api/search', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Ошибка поиска' }); }
 });
 
+// ПОДДЕРЖКА
 app.post('/api/support', async (req, res) => {
   try {
     const { userId, text } = req.body || {};
@@ -144,7 +141,9 @@ app.post('/api/support', async (req, res) => {
       return res.status(403).json({ error: `Вам запрещено писать в поддержку до ${new Date(u.support_muted_until).toLocaleString()}. Причина: ${u.support_mute_reason || 'не указана'}` });
     }
     const t = await sb('support_tickets', 'POST', { user_id: userId, text });
-    res.json({ ticket: t[0] });
+    const ticket = t[0];
+    await sb('support_messages', 'POST', { ticket_id: ticket.id, sender_id: userId, text });
+    res.json({ ticket });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
@@ -160,6 +159,30 @@ app.get('/api/support/tickets', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
+app.get('/api/support/messages/:ticketId', async (req, res) => {
+  try {
+    const msgs = await sb('support_messages', 'GET', null, `?ticket_id=eq.${encodeURIComponent(req.params.ticketId)}&order=created_at.asc`);
+    res.json({ messages: msgs || [] });
+  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
+app.post('/api/support/reply', async (req, res) => {
+  try {
+    const { ticketId, senderId, text } = req.body || {};
+    if (!ticketId || !senderId || !text) return res.status(400).json({ error: 'Заполните поля' });
+    const m = await sb('support_messages', 'POST', { ticket_id: ticketId, sender_id: senderId, text });
+    const t = await sb('support_tickets', 'GET', null, `?id=eq.${ticketId}`);
+    if (t && t.length && !t[0].agent_id) {
+      await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, {
+        method: 'PATCH',
+        headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ agent_id: senderId })
+      });
+    }
+    res.json({ message: m[0] });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
+});
+
 app.post('/api/support/close', async (req, res) => {
   try {
     const { ticketId } = req.body || {};
@@ -173,6 +196,7 @@ app.post('/api/support/close', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
+// АДМИН
 app.get('/api/admin/users', async (req, res) => {
   try {
     const users = await sb('users', 'GET', null, `?order=id.asc`);
@@ -275,16 +299,13 @@ io.on('connection', (socket) => {
       socket.join('chat:' + chatId);
       const msgs = await sb('messages', 'GET', null, `?chat_id=eq.${chatId}&order=created_at.asc&limit=500`);
       socket.emit('chat_history', { chatId, messages: msgs || [] });
-
       const members = await sb('chat_members', 'GET', null, `?chat_id=eq.${chatId}`);
       for (const m of members || []) io.to('u:' + m.user_id).emit('messages_read', { chatId });
-
       await fetch(`${SUPA_URL}/rest/v1/messages?chat_id=eq.${chatId}&from_id=neq.${myId}&status=eq.sent`, {
         method: 'PATCH',
         headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ status: 'read' })
       });
-
       await fetch(`${SUPA_URL}/rest/v1/user_hidden?user_id=eq.${myId}&chat_id=eq.${chatId}`, {
         method: 'DELETE',
         headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }
