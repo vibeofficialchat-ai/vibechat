@@ -17,7 +17,7 @@ body.light { background: #f5f5f7; color: #1a1a1a; }
 .error { color: #ff6b6b; font-size: 13px; }
 #app { display: none; width: 100%; height: 100%; flex-direction: column; }
 #top { padding: 12px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; gap: 8px; align-items: center; position: relative; }
-body.light #top, body.light #chat-list, body.light #chat-header, body.light #msg-input-bar, body.light #bottom-nav { background: #ffffff; border-color: #ddd; }
+body.light #top, body.light #chat-list, body.light #chat-header, body.light #msg-input-bar, body.light #bottom-nav, body.light #settings-screen, body.light #support-screen { background: #ffffff; border-color: #ddd; }
 body.light #search-input, body.light #msg-input { background: #f0f0f2; color: #1a1a1a; border-color: #ccc; }
 body.light .chat-item:hover, body.light .search-item:hover { background: #ececf0; }
 body.light .msg { background: #e8e8ee; color: #1a1a1a; }
@@ -46,17 +46,16 @@ body.light .msg.own { background: #cfe3ff; }
 #msg-input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; }
 #send-btn { padding: 10px 20px; border: none; border-radius: 8px; background: #2b5278; color: #fff; cursor: pointer; }
 #bottom-nav { display: flex; background: #1a1a24; border-top: 1px solid #2a2a3a; }
-.nav-btn { flex: 1; padding: 10px; text-align: center; cursor: pointer; font-size: 20px; background: none; border: none; color: #8a8aa0; }
+.nav-btn { flex: 1; padding: 10px; text-align: center; cursor: pointer; font-size: 20px; background: none; border: none; color: #8a8aa0; position: relative; }
 .nav-btn.active { color: #8ab4f8; }
+.nav-btn .dot { position: absolute; top: 6px; right: 28%; width: 10px; height: 10px; background: #e74c3c; border-radius: 50%; display: none; }
 .dropdown { position: absolute; right: 12px; top: 50px; background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; z-index: 30; display: none; min-width: 200px; }
 .dropdown div { padding: 10px 14px; cursor: pointer; }
 .dropdown div:hover { background: #22222e; }
 #limit-warning { color: #ffb86b; font-size: 13px; padding: 4px 12px; display: none; }
 #pin-error { color: #ff6b6b; font-size: 13px; padding: 4px 12px; display: none; }
-#settings-screen { position: absolute; inset: 0; background: #0f0f14; z-index: 40; display: none; flex-direction: column; overflow-y: auto; }
-body.light #settings-screen { background: #f5f5f7; }
-#settings-screen .inner { max-width: 480px; margin: 0 auto; width: 100%; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-#settings-screen h2 { font-size: 20px; }
+#settings-screen, #support-screen, #admin-screen { position: absolute; inset: 0; background: #0f0f14; z-index: 40; display: none; flex-direction: column; overflow-y: auto; }
+#settings-screen .inner, #support-screen .inner, #admin-screen .inner { max-width: 600px; margin: 0 auto; width: 100%; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: 13px; color: #8a8aa0; }
 .field input, .field textarea { padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #1a1a24; color: #e6e6e6; font-family: inherit; }
@@ -65,6 +64,17 @@ body.light .field input, body.light .field textarea { background: #fff; color: #
 .avatar-upload .avatar { width: 64px; height: 64px; font-size: 24px; }
 .btn { padding: 10px; border-radius: 8px; border: none; background: #2b5278; color: #fff; cursor: pointer; font-size: 15px; }
 .toggle-row { display: flex; justify-content: space-between; align-items: center; }
+.ticket { border: 1px solid #2a2a3a; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.ticket .head { display: flex; justify-content: space-between; align-items: center; }
+.ticket .user { display: flex; align-items: center; gap: 8px; }
+.ticket .actions { display: flex; gap: 8px; margin-top: 6px; }
+.ticket .close-btn { background: #e74c3c; }
+.admin-row { display: flex; justify-content: space-between; align-items: center; border: 1px solid #2a2a3a; border-radius: 8px; padding: 10px; gap: 10px; }
+.admin-row .info { display: flex; flex-direction: column; gap: 2px; }
+.admin-row .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.admin-row .actions button { padding: 6px 10px; border-radius: 6px; border: none; background: #2b5278; color: #fff; cursor: pointer; font-size: 12px; }
+.admin-row .actions button.danger { background: #e74c3c; }
+.admin-row .actions button.warn { background: #f39c12; }
 </style>
 </head>
 <body>
@@ -115,7 +125,7 @@ body.light .field input, body.light .field textarea { background: #fff; color: #
   <div id="bottom-nav">
     <button class="nav-btn active" data-tab="chats">📃</button>
     <button class="nav-btn" data-tab="settings">⚙️</button>
-    <button class="nav-btn" data-tab="support">🎧</button>
+    <button class="nav-btn" data-tab="support" id="nav-support">🎧<span class="dot" id="support-dot"></span></button>
   </div>
 </div>
 
@@ -130,16 +140,29 @@ body.light .field input, body.light .field textarea { background: #fff; color: #
     <div class="field"><label>Ник</label><input id="set-nickname" maxlength="30"></div>
     <div class="field"><label>Юзернейм</label><input id="set-username" maxlength="16"></div>
     <div class="field"><label>О себе</label><textarea id="set-bio" rows="3" maxlength="300"></textarea></div>
-    <div class="toggle-row">
-      <span>Тёмная тема</span>
-      <input type="checkbox" id="set-theme" checked>
-    </div>
-    <div class="toggle-row">
-      <span>Скрыть время захода</span>
-      <input type="checkbox" id="set-hide-online">
-    </div>
+    <div class="toggle-row"><span>Тёмная тема</span><input type="checkbox" id="set-theme" checked></div>
+    <div class="toggle-row"><span>Скрыть время захода</span><input type="checkbox" id="set-hide-online"></div>
     <button class="btn" id="save-profile">Сохранить</button>
     <div class="error" id="settings-error"></div>
+  </div>
+</div>
+
+<div id="support-screen">
+  <div class="inner">
+    <h2 id="support-title">Поддержка</h2>
+    <div id="support-user-box">
+      <div class="field"><label>Опишите проблему или жалобу</label><textarea id="support-text" rows="4" maxlength="1000"></textarea></div>
+      <button class="btn" id="support-send">Отправить обращение</button>
+      <div class="error" id="support-error"></div>
+    </div>
+    <div id="support-agent-box" style="display:none; flex-direction:column; gap:10px;"></div>
+  </div>
+</div>
+
+<div id="admin-screen">
+  <div class="inner">
+    <h2>Админ-панель</h2>
+    <div id="admin-content"></div>
   </div>
 </div>
 
@@ -181,15 +204,9 @@ document.getElementById('auth-form').onsubmit = async (e) => {
     if (isReg) {
       const username = document.getElementById('username').value.trim().replace(/^@/, '');
       const nickname = document.getElementById('nickname').value.trim();
-      res = await fetch('/api/register', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, username, nickname })
-      });
+      res = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, username, nickname }) });
     } else {
-      res = await fetch('/api/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
+      res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
     }
     const data = await res.json();
     if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
@@ -205,6 +222,7 @@ function enterApp() {
   document.getElementById('app').style.display = 'flex';
   socket.emit('auth', { userId: me.id });
   refreshMe();
+  updateNavByRole();
 }
 
 async function refreshMe() {
@@ -215,8 +233,24 @@ async function refreshMe() {
       me = data.user;
       localStorage.setItem('vibechat_session', JSON.stringify(me));
       applyTheme(me.theme || 'dark');
+      updateNavByRole();
     }
   } catch {}
+}
+
+function updateNavByRole() {
+  const nav = document.getElementById('bottom-nav');
+  const oldAdmin = document.getElementById('nav-admin');
+  if (oldAdmin) oldAdmin.remove();
+  if (me && (me.role === 'admin' || me.role === 'agent')) {
+    const btn = document.createElement('button');
+    btn.className = 'nav-btn';
+    btn.id = 'nav-admin';
+    btn.dataset.tab = 'admin';
+    btn.textContent = me.role === 'admin' ? '👔' : '👔❗';
+    btn.onclick = () => openAdmin();
+    nav.appendChild(btn);
+  }
 }
 
 socket.on('chats', (list) => {
@@ -333,11 +367,7 @@ document.getElementById('search-input').oninput = (e) => {
       const div = document.createElement('div');
       div.className = 'search-item';
       div.innerHTML = `<div class="avatar">${u.avatar ? `<img src="${u.avatar}">` : u.nickname[0]}</div><div><div>${u.nickname}</div><div style="font-size:12px;color:#8a8aa0;">@${u.username}</div></div>`;
-      div.onclick = () => {
-        socket.emit('start_dm', { otherId: u.id });
-        box.style.display = 'none';
-        document.getElementById('search-input').value = '';
-      };
+      div.onclick = () => { socket.emit('start_dm', { otherId: u.id }); box.style.display = 'none'; document.getElementById('search-input').value = ''; };
       box.appendChild(div);
     });
     box.style.display = 'block';
@@ -376,17 +406,22 @@ document.getElementById('dd-delete').onclick = () => {
   document.getElementById('chat-dropdown').style.display = 'none';
 };
 
-// Настройки
+// Нижняя навигация
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     const tab = btn.dataset.tab;
+    document.getElementById('settings-screen').style.display = 'none';
+    document.getElementById('support-screen').style.display = 'none';
+    document.getElementById('admin-screen').style.display = 'none';
     if (tab === 'settings') openSettings();
-    else document.getElementById('settings-screen').style.display = 'none';
+    else if (tab === 'support') openSupport();
+    else if (tab === 'admin') openAdmin();
   };
 });
 
+// Настройки
 function openSettings() {
   document.getElementById('settings-screen').style.display = 'flex';
   document.getElementById('set-nickname').value = me.nickname || '';
@@ -438,10 +473,7 @@ document.getElementById('save-profile').onclick = async () => {
   };
   if (pendingAvatar) payload.avatar = pendingAvatar;
   try {
-    const res = await fetch('/api/profile', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    const res = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await res.json();
     if (!res.ok) { errEl.textContent = data.error || 'Ошибка'; return; }
     me = data.user;
@@ -453,6 +485,129 @@ document.getElementById('save-profile').onclick = async () => {
     setTimeout(() => errEl.textContent = '', 2000);
   } catch { errEl.textContent = 'Ошибка сети'; }
 };
+
+// Поддержка
+function openSupport() {
+  document.getElementById('support-screen').style.display = 'flex';
+  document.getElementById('support-dot').style.display = 'none';
+  const isStaff = me.role === 'admin' || me.role === 'agent';
+  document.getElementById('support-user-box').style.display = isStaff ? 'none' : 'flex';
+  document.getElementById('support-agent-box').style.display = isStaff ? 'flex' : 'none';
+  document.getElementById('support-title').textContent = isStaff ? 'Обращения' : 'Поддержка';
+  if (isStaff) loadTickets();
+}
+
+document.getElementById('support-send').onclick = async () => {
+  const text = document.getElementById('support-text').value.trim();
+  const err = document.getElementById('support-error');
+  err.textContent = '';
+  if (!text) return;
+  const res = await fetch('/api/support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: me.id, text }) });
+  const data = await res.json();
+  if (!res.ok) { err.textContent = data.error || 'Ошибка'; return; }
+  document.getElementById('support-text').value = '';
+  err.style.color = '#2ecc71';
+  err.textContent = 'Обращение отправлено';
+  setTimeout(() => err.textContent = '', 2000);
+};
+
+async function loadTickets() {
+  const box = document.getElementById('support-agent-box');
+  box.innerHTML = 'Загрузка...';
+  const res = await fetch('/api/support/tickets');
+  const data = await res.json();
+  box.innerHTML = '';
+  if (!data.tickets || !data.tickets.length) { box.textContent = 'Нет открытых обращений'; return; }
+  data.tickets.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'ticket';
+    const u = t.user || {};
+    div.innerHTML = `
+      <div class="head">
+        <div class="user"><div class="avatar" style="width:28px;height:28px;font-size:12px;">${u.avatar ? `<img src="${u.avatar}">` : (u.nickname ? u.nickname[0] : '?')}</div><span>${escapeHtml(u.nickname || '')} (@${escapeHtml(u.username || '')})</span></div>
+        <span style="font-size:12px;color:#8a8aa0;">${new Date(t.created_at).toLocaleString()}</span>
+      </div>
+      <div>${escapeHtml(t.text)}</div>
+      <div class="actions"><button class="btn close-btn" onclick="closeTicket(${t.id})">Закрыть обращение</button></div>
+    `;
+    box.appendChild(div);
+  });
+}
+
+async function closeTicket(id) {
+  await fetch('/api/support/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticketId: id }) });
+  loadTickets();
+}
+
+// Админка
+async function openAdmin() {
+  document.getElementById('admin-screen').style.display = 'flex';
+  const box = document.getElementById('admin-content');
+  box.innerHTML = 'Загрузка...';
+  const res = await fetch('/api/admin/users');
+  const data = await res.json();
+  box.innerHTML = '';
+  (data.users || []).forEach(u => {
+    const div = document.createElement('div');
+    div.className = 'admin-row';
+    const banned = u.banned_until && new Date(u.banned_until) > new Date();
+    const muted = u.support_muted_until && new Date(u.support_muted_until) > new Date();
+    div.innerHTML = `
+      <div class="info">
+        <b>${escapeHtml(u.nickname)}</b> <span style="font-size:12px;color:#8a8aa0;">@${escapeHtml(u.username)} · ${u.role} · ID ${u.id}</span>
+        <span style="font-size:12px;color:${banned ? '#e74c3c' : '#2ecc71'};">${banned ? 'Забанен до ' + new Date(u.banned_until).toLocaleString() : 'Не забанен'}</span>
+        <span style="font-size:12px;color:${muted ? '#e74c3c' : '#2ecc71'};">${muted ? 'Мут поддержки до ' + new Date(u.support_muted_until).toLocaleString() : 'Поддержка доступна'}</span>
+      </div>
+      <div class="actions">
+        <button onclick="banUser(${u.id})" class="danger">Бан</button>
+        <button onclick="unbanUser(${u.id})">Разбан</button>
+        <button onclick="muteSupport(${u.id})" class="warn">Мут поддержки</button>
+        <button onclick="setAgent(${u.id}, 'agent')">Сделать агентом</button>
+        <button onclick="setAgent(${u.id}, 'user')">Снять агента</button>
+      </div>
+    `;
+    box.appendChild(div);
+  });
+}
+
+async function banUser(id) {
+  const days = prompt('На сколько дней забанить?', '7');
+  if (!days) return;
+  const reason = prompt('Причина бана:', 'Нарушение правил') || '';
+  const until = new Date(Date.now() + Number(days) * 86400000).toISOString();
+  await fetch('/api/admin/ban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id, until, reason }) });
+  openAdmin();
+}
+
+async function unbanUser(id) {
+  await fetch('/api/admin/unban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id }) });
+  openAdmin();
+}
+
+async function muteSupport(id) {
+  const days = prompt('На сколько дней запретить писать в поддержку?', '3');
+  if (!days) return;
+  const reason = prompt('Причина:', 'Спам') || '';
+  const until = new Date(Date.now() + Number(days) * 86400000).toISOString();
+  await fetch('/api/admin/mute-support', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id, until, reason }) });
+  openAdmin();
+}
+
+async function setAgent(id, role) {
+  await fetch('/api/admin/set-role', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id, role }) });
+  openAdmin();
+}
+
+// Красная точка у поддержки для агента/админа
+setInterval(async () => {
+  if (!me || (me.role !== 'agent' && me.role !== 'admin')) return;
+  try {
+    const res = await fetch('/api/support/tickets');
+    const data = await res.json();
+    const dot = document.getElementById('support-dot');
+    dot.style.display = (data.tickets && data.tickets.length) ? 'block' : 'none';
+  } catch {}
+}, 15000);
 </script>
 </body>
 </html>
