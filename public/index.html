@@ -403,7 +403,15 @@ document.getElementById('support-send').onclick = async () => {
 
 async function loadUserDialog() {
   const box = document.getElementById('support-user-dialog'); box.innerHTML = ''; box.style.display = 'none';
-  try { const tickets = await fetch('/api/support/tickets'); const data = await tickets.json(); const my = (data.tickets || []).filter(t => t.user_id === me.id); if (!my.length) return; const ticket = my[0]; const msgsRes = await fetch('/api/support/messages/' + ticket.id); const msgsData = await msgsRes.json(); box.style.display = 'flex'; msgsData.messages.forEach(m => { const div = document.createElement('div'); div.className = 'msg' + (m.sender_id === me.id ? ' own' : ''); div.innerHTML = `<div>${escapeHtml(m.text)}</div>`; box.appendChild(div); }); } catch {}
+  try {
+    const tickets = await fetch('/api/support/tickets'); const data = await tickets.json();
+    const my = (data.tickets || []).filter(t => t.user_id === me.id);
+    if (!my.length) return;
+    const ticket = my[0];
+    const msgsRes = await fetch('/api/support/messages/' + ticket.id); const msgsData = await msgsRes.json();
+    box.style.display = 'flex';
+    msgsData.messages.forEach(m => { const div = document.createElement('div'); div.className = 'msg' + (m.sender_id === me.id ? ' own' : ''); div.innerHTML = `<div>${escapeHtml(m.text)}</div>`; box.appendChild(div); });
+  } catch {}
 }
 
 async function loadTickets() {
@@ -429,6 +437,24 @@ async function sendSupportReply(ticketId) {
 }
 
 async function closeTicket(id) { await fetch('/api/support/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticketId: id }) }); loadTickets(); }
+
+// Реалтайм для поддержки
+socket.on('support_new_ticket', () => {
+  if (me && (me.role === 'admin' || me.role === 'agent')) {
+    const dot = document.getElementById('support-dot'); dot.style.display = 'block';
+    if (document.getElementById('support-screen').style.display === 'flex') loadTickets();
+  }
+});
+socket.on('support_message', () => {
+  if (document.getElementById('support-screen').style.display === 'flex') {
+    if (me.role === 'admin' || me.role === 'agent') loadTickets(); else loadUserDialog();
+  }
+});
+socket.on('support_ticket_closed', () => {
+  if (document.getElementById('support-screen').style.display === 'flex') {
+    if (me.role === 'admin' || me.role === 'agent') loadTickets();
+  }
+});
 
 async function openAdmin() {
   document.getElementById('admin-screen').style.display = 'flex';
@@ -464,7 +490,6 @@ document.getElementById('new-group-btn').onclick = async () => {
   socket.emit('auth', { userId: me.id }); openChat(data.chat.id);
 };
 
-// ГРУППЫ: права в UI
 async function openGroupSettings(chatId) {
   const screen = document.getElementById('group-screen'); screen.style.display = 'flex';
   const res = await fetch('/api/groups/' + chatId + '/info'); const data = await res.json(); if (!data.chat) return;
