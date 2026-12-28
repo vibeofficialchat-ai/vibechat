@@ -31,7 +31,7 @@ body.light .msg.own { background: #cfe3ff; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 #content { flex: 1; display: flex; overflow: hidden; position: relative; min-height: 0; }
 #chat-list { width: 280px; background: #1a1a24; border-right: 1px solid #2a2a3a; overflow-y: auto; flex-shrink: 0; }
-.chat-item { padding: 12px; border-bottom: 1px solid #22222e; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chat-item { padding: 12px 16px; border-bottom: 1px solid #22222e; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .chat-item:hover { background: #22222e; }
 .chat-item.active { background: #2b5278; }
 .pin { font-size: 12px; color: #8ab4f8; }
@@ -615,6 +615,8 @@ async function getMedia(video) {
   try {
     localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
     document.getElementById('local-video').srcObject = localStream;
+    const audioTracks = localStream.getAudioTracks();
+    console.log('Локальные аудиотреки:', audioTracks.length, audioTracks);
     return localStream;
   } catch (e) {
     alert('Нет доступа к камере/микрофону');
@@ -625,8 +627,10 @@ async function getMedia(video) {
 function createPeer() {
   pc = new RTCPeerConnection(rtcConfig);
   pc.ontrack = (e) => {
+    console.log('Получен трек:', e.track.kind);
     const remote = document.getElementById('remote-video');
     remote.srcObject = e.streams[0];
+    remote.muted = false;
     remote.play().catch(() => {
       document.getElementById('unmute-btn').style.display = 'inline-block';
     });
@@ -637,7 +641,9 @@ function createPeer() {
     }
   };
   if (localStream) {
-    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    const tracks = localStream.getTracks();
+    console.log('Добавляю треки в pc:', tracks.map(t => t.kind));
+    tracks.forEach(t => pc.addTrack(t, localStream));
   }
 }
 
