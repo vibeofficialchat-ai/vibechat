@@ -106,13 +106,9 @@ app.post('/api/support', async (req, res) => {
     const u = users[0];
     if (u.support_muted_until && new Date(u.support_muted_until) > new Date()) return res.status(403).json({ error: `Вам запрещено писать в поддержку до ${new Date(u.support_muted_until).toLocaleString()}` });
     const ticket = (await sb('support_tickets', 'POST', { user_id: userId, text }))[0];
-    const msg = (await sb('support_messages', 'POST', { ticket_id: ticket.id, sender_id: userId, text }))[0];
-
-    // оповещаем агентов/админов о новом обращении
-    const staff = await sb('users', 'GET', null, `?role=in.(agent,admin)`);
-    for (const s of staff || []) io.to('u:' + s.id).emit('support_new_ticket', { ticket });
+    await sb('support_messages', 'POST', { ticket_id: ticket.id, sender_id: userId, text });
     res.json({ ticket });
-  } catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка сервера' }); }
+  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
 app.get('/api/support/tickets', async (req, res) => {
@@ -138,16 +134,7 @@ app.post('/api/support/reply', async (req, res) => {
     if (!ticketId || !senderId || !text) return res.status(400).json({ error: 'Заполните поля' });
     const m = (await sb('support_messages', 'POST', { ticket_id: ticketId, sender_id: senderId, text }))[0];
     const t = await sb('support_tickets', 'GET', null, `?id=eq.${ticketId}`);
-    if (t && t.length) {
-      if (!t[0].agent_id) await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ agent_id: senderId }) });
-      // оповещаем пользователя тикета
-      io.to('u:' + t[0].user_id).emit('support_message', { ticketId, message: m });
-      // оповещаем агентов, если ответил пользователь
-      if (senderId === t[0].user_id) {
-        const staff = await sb('users', 'GET', null, `?role=in.(agent,admin)`);
-        for (const s of staff || []) io.to('u:' + s.id).emit('support_message', { ticketId, message: m });
-      }
-    }
+    if (t && t.length && !t[0].agent_id) await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ agent_id: senderId }) });
     res.json({ message: m });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
@@ -156,7 +143,6 @@ app.post('/api/support/close', async (req, res) => {
   try {
     const { ticketId } = req.body || {};
     await fetch(`${SUPA_URL}/rest/v1/support_tickets?id=eq.${ticketId}`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'closed' }) });
-    io.emit('support_ticket_closed', { ticketId });
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
@@ -208,7 +194,6 @@ app.post('/api/groups/add', async (req, res) => {
     if (exists && exists.length) return res.status(400).json({ error: 'Уже в группе' });
     await sb('chat_members', 'POST', { chat_id: chatId, user_id: userId, permissions: {} });
 
-    // пушим новому участнику его список чатов
     try {
       const memberships = await sb('chat_members', 'GET', null, `?user_id=eq.${userId}`);
       const list = [];
@@ -399,6 +384,28 @@ io.on('connection', (socket) => {
   socket.on('unblock_user', async ({ otherId }) => { try { await fetch(`${SUPA_URL}/rest/v1/user_blocks?user_id=eq.${myId}&blocked_id=eq.${otherId}`, { method: 'DELETE', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` } }); } catch (e) {} });
   socket.on('clear_chat', async ({ chatId }) => { try { await sb('user_hidden', 'POST', { user_id: myId, chat_id: chatId, cleared_at: new Date().toISOString() }); socket.emit('chat_cleared', { chatId }); } catch (e) {} });
   socket.on('delete_chat', async ({ chatId }) => { try { await sb('user_hidden', 'POST', { user_id: myId, chat_id: chatId, cleared_at: null }); await sendChats(myId); } catch (e) {} });
+
+  // --- ЗВОНКИ (WebRTC сигналинг) ---
+  socket.on('call-offer', ({ to, offer, video }) => {
+    if (!myId || !to) return;
+    io.to('u:' + to).emit('call-offer', { from: myId, offer, video });
+  });
+  socket.on('call-answer', ({ to, answer }) => {
+    if (!myId || !to) return;
+    io.to('u:' + to).emit('call-answer', { from: myId, answer });
+  });
+  socket.on('ice-candidate', ({ to, candidate }) => {
+    if (!myId || !to) return;
+    io.to('u:' + to).emit('ice-candidate', { from: myId, candidate });
+  });
+  socket.on('call-end', ({ to }) => {
+    if (!myId || !to) return;
+    io.to('u:' + to).emit('call-end', { from: myId });
+  });
+  socket.on('call-reject', ({ to }) => {
+    if (!myId || !to) return;
+    io.to('u:' + to).emit('call-reject', { from: myId });
+  });
 
   socket.on('disconnect', () => { if (myId) online.delete(myId); });
 });
