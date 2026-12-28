@@ -39,6 +39,7 @@ body.light .msg.own { background: #cfe3ff; }
 #chat-header { padding: 10px 12px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-shrink: 0; }
 #chat-header .back-btn { display: none; cursor: pointer; font-size: 20px; padding: 0 6px; background: none; border: none; color: #8ab4f8; }
 #chat-header .menu { cursor: pointer; font-size: 22px; padding: 0 8px; }
+#chat-header .call-btn { cursor: pointer; font-size: 20px; padding: 0 8px; background: none; border: none; color: #8ab4f8; }
 #messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .msg { max-width: 82%; padding: 8px 12px; border-radius: 12px; background: #1f1f2e; align-self: flex-start; word-wrap: break-word; }
 .msg.own { background: #2b5278; align-self: flex-end; }
@@ -87,6 +88,14 @@ body.light .field input, body.light .field textarea { background: #fff; color: #
 .admin-tabs button.active { background: #2b5278; color: #fff; }
 body.light .admin-tabs button { background: #fff; color: #1a1a1a; border-color: #ccc; }
 body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
+#call-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 16px; }
+#call-modal .videos { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+#call-modal video { width: 240px; max-width: 80vw; aspect-ratio: 4/3; background: #1a1a24; border-radius: 12px; object-fit: cover; }
+#call-modal .call-name { font-size: 18px; }
+#call-modal .call-actions { display: flex; gap: 16px; }
+#call-modal button { padding: 12px 20px; border-radius: 10px; border: none; font-size: 16px; cursor: pointer; }
+#call-accept { background: #2ecc71; color: #fff; }
+#call-reject, #call-hangup { background: #e74c3c; color: #fff; }
 @media (max-width: 700px) {
   #chat-list { width: 100%; border-right: none; }
   #chat-area { display: none; }
@@ -133,7 +142,10 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
           <button class="back-btn" id="back-btn">←</button>
           <span id="chat-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Выберите чат</span>
         </div>
-        <span class="menu" id="chat-menu">⋮</span>
+        <div style="display:flex;align-items:center;">
+          <button class="call-btn" id="call-btn" title="Позвонить">📞</button>
+          <span class="menu" id="chat-menu">⋮</span>
+        </div>
       </div>
       <div class="dropdown" id="chat-dropdown">
         <div id="dd-pin">📌 Закрепить/Открепить</div>
@@ -213,6 +225,21 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
     <div id="group-members-list" style="display:flex;flex-direction:column;gap:8px;"></div>
     <button class="btn" id="group-delete-btn" style="background:#e74c3c;">Удалить группу</button>
     <button class="btn" id="group-close-btn">Назад</button>
+  </div>
+</div>
+
+<div id="call-modal">
+  <div class="call-name" id="call-name">Звонок</div>
+  <div class="videos">
+    <video id="local-video" autoplay muted playsinline></video>
+    <video id="remote-video" autoplay playsinline></video>
+  </div>
+  <div class="call-actions" id="call-actions-incoming" style="display:none;">
+    <button id="call-accept">Принять</button>
+    <button id="call-reject">Отклонить</button>
+  </div>
+  <div class="call-actions" id="call-actions-active" style="display:none;">
+    <button id="call-hangup">Завершить</button>
   </div>
 </div>
 
@@ -403,15 +430,7 @@ document.getElementById('support-send').onclick = async () => {
 
 async function loadUserDialog() {
   const box = document.getElementById('support-user-dialog'); box.innerHTML = ''; box.style.display = 'none';
-  try {
-    const tickets = await fetch('/api/support/tickets'); const data = await tickets.json();
-    const my = (data.tickets || []).filter(t => t.user_id === me.id);
-    if (!my.length) return;
-    const ticket = my[0];
-    const msgsRes = await fetch('/api/support/messages/' + ticket.id); const msgsData = await msgsRes.json();
-    box.style.display = 'flex';
-    msgsData.messages.forEach(m => { const div = document.createElement('div'); div.className = 'msg' + (m.sender_id === me.id ? ' own' : ''); div.innerHTML = `<div>${escapeHtml(m.text)}</div>`; box.appendChild(div); });
-  } catch {}
+  try { const tickets = await fetch('/api/support/tickets'); const data = await tickets.json(); const my = (data.tickets || []).filter(t => t.user_id === me.id); if (!my.length) return; const ticket = my[0]; const msgsRes = await fetch('/api/support/messages/' + ticket.id); const msgsData = await msgsRes.json(); box.style.display = 'flex'; msgsData.messages.forEach(m => { const div = document.createElement('div'); div.className = 'msg' + (m.sender_id === me.id ? ' own' : ''); div.innerHTML = `<div>${escapeHtml(m.text)}</div>`; box.appendChild(div); }); } catch {}
 }
 
 async function loadTickets() {
@@ -438,7 +457,6 @@ async function sendSupportReply(ticketId) {
 
 async function closeTicket(id) { await fetch('/api/support/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticketId: id }) }); loadTickets(); }
 
-// Реалтайм для поддержки
 socket.on('support_new_ticket', () => {
   if (me && (me.role === 'admin' || me.role === 'agent')) {
     const dot = document.getElementById('support-dot'); dot.style.display = 'block';
@@ -562,6 +580,130 @@ async function removeGroupMember(chatId, targetId) {
   const r = await fetch('/api/groups/remove-member', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, targetId, actorId: me.id }) });
   const d = await r.json(); if (!r.ok) alert(d.error || 'Ошибка'); else openGroupSettings(chatId);
 }
+
+// --- ЗВОНКИ ---
+const rtcConfig = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:global.stun.twilio.com:3478' }
+  ]
+};
+let pc = null;
+let localStream = null;
+let currentCallPeer = null;
+let incomingOffer = null;
+let isCallVideo = false;
+
+function showCallModal(name, incoming, active) {
+  document.getElementById('call-modal').style.display = 'flex';
+  document.getElementById('call-name').textContent = name;
+  document.getElementById('call-actions-incoming').style.display = incoming ? 'flex' : 'none';
+  document.getElementById('call-actions-active').style.display = active ? 'flex' : 'none';
+}
+
+function hideCallModal() {
+  document.getElementById('call-modal').style.display = 'none';
+  document.getElementById('local-video').srcObject = null;
+  document.getElementById('remote-video').srcObject = null;
+}
+
+async function getMedia(video) {
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
+    document.getElementById('local-video').srcObject = localStream;
+    return localStream;
+  } catch (e) {
+    alert('Нет доступа к камере/микрофону');
+    throw e;
+  }
+}
+
+function createPeer() {
+  pc = new RTCPeerConnection(rtcConfig);
+  pc.ontrack = (e) => {
+    document.getElementById('remote-video').srcObject = e.streams[0];
+  };
+  pc.onicecandidate = (e) => {
+    if (e.candidate && currentCallPeer) {
+      socket.emit('ice-candidate', { to: currentCallPeer, candidate: e.candidate });
+    }
+  };
+  if (localStream) {
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  }
+}
+
+async function startCall(video) {
+  const chat = chatsCache[currentChatId];
+  if (!chat || !chat.other) { alert('Звонки только в личных чатах'); return; }
+  currentCallPeer = chat.other.id;
+  isCallVideo = video;
+  await getMedia(video);
+  createPeer();
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  socket.emit('call-offer', { to: currentCallPeer, offer, video });
+  showCallModal('Звоним ' + chat.other.nickname + '...', false, true);
+}
+
+document.getElementById('call-btn').onclick = () => startCall(true);
+
+socket.on('call-offer', async ({ from, offer, video }) => {
+  if (pc) { socket.emit('call-reject', { to: from }); return; }
+  currentCallPeer = from;
+  incomingOffer = offer;
+  isCallVideo = video;
+  showCallModal('Входящий звонок', true, false);
+});
+
+document.getElementById('call-accept').onclick = async () => {
+  if (!incomingOffer) return;
+  await getMedia(isCallVideo);
+  createPeer();
+  await pc.setRemoteDescription(new RTCSessionDescription(incomingOffer));
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  socket.emit('call-answer', { to: currentCallPeer, answer });
+  showCallModal('Звонок', false, true);
+  incomingOffer = null;
+};
+
+document.getElementById('call-reject').onclick = () => {
+  if (currentCallPeer) socket.emit('call-reject', { to: currentCallPeer });
+  hideCallModal();
+  currentCallPeer = null;
+};
+
+document.getElementById('call-hangup').onclick = () => {
+  if (currentCallPeer) socket.emit('call-end', { to: currentCallPeer });
+  if (pc) { pc.close(); pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  hideCallModal();
+  currentCallPeer = null;
+};
+
+socket.on('call-answer', async ({ from, answer }) => {
+  if (!pc) return;
+  await pc.setRemoteDescription(new RTCSessionDescription(answer));
+});
+
+socket.on('ice-candidate', async ({ from, candidate }) => {
+  if (!pc) return;
+  try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {}
+});
+
+socket.on('call-end', () => {
+  if (pc) { pc.close(); pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  hideCallModal();
+  currentCallPeer = null;
+});
+
+socket.on('call-reject', () => {
+  hideCallModal();
+  currentCallPeer = null;
+  alert('Звонок отклонён');
+});
 
 setInterval(async () => { if (!me || (me.role !== 'agent' && me.role !== 'admin')) return; try { const res = await fetch('/api/support/tickets'); const data = await res.json(); const dot = document.getElementById('support-dot'); dot.style.display = (data.tickets && data.tickets.length) ? 'block' : 'none'; } catch {} }, 15000);
 </script>
