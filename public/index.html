@@ -96,6 +96,7 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
 #call-modal button { padding: 12px 20px; border-radius: 10px; border: none; font-size: 16px; cursor: pointer; }
 #call-accept { background: #2ecc71; color: #fff; }
 #call-reject, #call-hangup { background: #e74c3c; color: #fff; }
+#unmute-btn { background: #f39c12; color: #fff; display: none; }
 @media (max-width: 700px) {
   #chat-list { width: 100%; border-right: none; }
   #chat-area { display: none; }
@@ -240,6 +241,7 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
   </div>
   <div class="call-actions" id="call-actions-active" style="display:none;">
     <button id="call-hangup">Завершить</button>
+    <button id="unmute-btn">Включить звук</button>
   </div>
 </div>
 
@@ -599,12 +601,14 @@ function showCallModal(name, incoming, active) {
   document.getElementById('call-name').textContent = name;
   document.getElementById('call-actions-incoming').style.display = incoming ? 'flex' : 'none';
   document.getElementById('call-actions-active').style.display = active ? 'flex' : 'none';
+  if (!active) document.getElementById('unmute-btn').style.display = 'none';
 }
 
 function hideCallModal() {
   document.getElementById('call-modal').style.display = 'none';
   document.getElementById('local-video').srcObject = null;
   document.getElementById('remote-video').srcObject = null;
+  document.getElementById('unmute-btn').style.display = 'none';
 }
 
 async function getMedia(video) {
@@ -621,7 +625,11 @@ async function getMedia(video) {
 function createPeer() {
   pc = new RTCPeerConnection(rtcConfig);
   pc.ontrack = (e) => {
-    document.getElementById('remote-video').srcObject = e.streams[0];
+    const remote = document.getElementById('remote-video');
+    remote.srcObject = e.streams[0];
+    remote.play().catch(() => {
+      document.getElementById('unmute-btn').style.display = 'inline-block';
+    });
   };
   pc.onicecandidate = (e) => {
     if (e.candidate && currentCallPeer) {
@@ -680,6 +688,13 @@ document.getElementById('call-hangup').onclick = () => {
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   hideCallModal();
   currentCallPeer = null;
+};
+
+document.getElementById('unmute-btn').onclick = () => {
+  const remote = document.getElementById('remote-video');
+  remote.muted = false;
+  remote.play().catch(() => {});
+  document.getElementById('unmute-btn').style.display = 'none';
 };
 
 socket.on('call-answer', async ({ from, answer }) => {
