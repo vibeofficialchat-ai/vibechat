@@ -39,7 +39,7 @@ body.light .msg.own { background: #cfe3ff; }
 #chat-header { padding: 10px 12px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-shrink: 0; }
 #chat-header .back-btn { display: none; cursor: pointer; font-size: 20px; padding: 0 6px; background: none; border: none; color: #8ab4f8; }
 #chat-header .menu { cursor: pointer; font-size: 22px; padding: 0 8px; }
-#chat-header .call-btn { cursor: pointer; font-size: 20px; padding: 0 8px; background: none; border: none; color: #8ab4f8; }
+#chat-header .call-btn { cursor: pointer; font-size: 20px; padding: 0 6px; background: none; border: none; color: #8ab4f8; }
 #messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .msg { max-width: 82%; padding: 8px 12px; border-radius: 12px; background: #1f1f2e; align-self: flex-start; word-wrap: break-word; }
 .msg.own { background: #2b5278; align-self: flex-end; }
@@ -146,7 +146,8 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
           <span id="chat-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Выберите чат</span>
         </div>
         <div style="display:flex;align-items:center;">
-          <button class="call-btn" id="call-btn" title="Позвонить">📞</button>
+          <button class="call-btn" id="audio-call-btn" title="Аудиозвонок">📞</button>
+          <button class="call-btn" id="video-call-btn" title="Видеозвонок">🎥</button>
           <span class="menu" id="chat-menu">⋮</span>
         </div>
       </div>
@@ -602,12 +603,16 @@ let audioCtx = null;
 let analyser = null;
 let meterRaf = null;
 
-function showCallModal(name, incoming, active) {
+function showCallModal(name, incoming, active, video) {
   document.getElementById('call-modal').style.display = 'flex';
   document.getElementById('call-name').textContent = name;
   document.getElementById('call-actions-incoming').style.display = incoming ? 'flex' : 'none';
   document.getElementById('call-actions-active').style.display = active ? 'flex' : 'none';
   if (!active) document.getElementById('unmute-btn').style.display = 'none';
+  const lv = document.getElementById('local-video');
+  const rv = document.getElementById('remote-video');
+  lv.style.display = video ? 'block' : 'none';
+  rv.style.display = video ? 'block' : 'none';
 }
 
 function hideCallModal() {
@@ -623,11 +628,12 @@ function hideCallModal() {
 
 async function getMedia(video) {
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
+    const constraints = video ? { audio: true, video: true } : { audio: true, video: false };
+    localStream = await navigator.mediaDevices.getUserMedia(constraints);
     const lv = document.getElementById('local-video');
     lv.srcObject = localStream;
     lv.muted = true;
-    console.log('Локальные аудиотреки:', localStream.getAudioTracks().length, localStream.getAudioTracks());
+    console.log('Локальные треки:', localStream.getTracks().map(t => t.kind));
     return localStream;
   } catch (e) {
     alert('Нет доступа к камере/микрофону');
@@ -669,9 +675,7 @@ function createPeer() {
       console.warn('autoplay blocked:', err);
       document.getElementById('unmute-btn').style.display = 'inline-block';
     });
-    if (e.track.kind === 'audio' && !audioCtx) {
-      attachAudioMeter(e.streams[0]);
-    }
+    if (e.track.kind === 'audio' && !audioCtx) attachAudioMeter(e.streams[0]);
   };
   pc.onicecandidate = (e) => {
     if (e.candidate && currentCallPeer) socket.emit('ice-candidate', { to: currentCallPeer, candidate: e.candidate });
@@ -693,17 +697,18 @@ async function startCall(video) {
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
   socket.emit('call-offer', { to: currentCallPeer, offer, video });
-  showCallModal('Звоним ' + chat.other.nickname + '...', false, true);
+  showCallModal((video ? 'Видеозвонок ' : 'Аудиозвонок ') + chat.other.nickname, false, true, video);
 }
 
-document.getElementById('call-btn').onclick = () => startCall(true);
+document.getElementById('audio-call-btn').onclick = () => startCall(false);
+document.getElementById('video-call-btn').onclick = () => startCall(true);
 
 socket.on('call-offer', async ({ from, offer, video }) => {
   if (pc) { socket.emit('call-reject', { to: from }); return; }
   currentCallPeer = from;
   incomingOffer = offer;
   isCallVideo = video;
-  showCallModal('Входящий звонок', true, false);
+  showCallModal(video ? 'Входящий видеозвонок' : 'Входящий аудиозвонок', true, false, video);
 });
 
 document.getElementById('call-accept').onclick = async () => {
@@ -714,7 +719,7 @@ document.getElementById('call-accept').onclick = async () => {
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
   socket.emit('call-answer', { to: currentCallPeer, answer });
-  showCallModal('Звонок', false, true);
+  showCallModal(isCallVideo ? 'Видеозвонок' : 'Аудиозвонок', false, true, isCallVideo);
   incomingOffer = null;
 };
 
