@@ -365,15 +365,44 @@ socket.on('pin_error', () => { const el = document.getElementById('pin-error'); 
 socket.on('chat_cleared', ({ chatId }) => { messagesCache[chatId] = []; if (currentChatId === chatId) renderMessages(); });
 
 function renderMessages() {
-  const box = document.getElementById('messages'); const msgs = messagesCache[currentChatId] || []; box.innerHTML = '';
+  const box = document.getElementById('messages');
+  const msgs = messagesCache[currentChatId] || [];
+  const chat = chatsCache[currentChatId];
+  const isGroup = chat && chat.type === 'group';
+  box.innerHTML = '';
+
   msgs.forEach(m => {
-    const own = m.from_id === me.id; const div = document.createElement('div'); div.className = 'msg' + (own ? ' own' : '');
-    let statusIcon = ''; if (own) { if (m.status === 'read') statusIcon = '<span class="status" style="color:#2ecc71;">✔</span>'; else statusIcon = '<span class="status" style="color:#e74c3c;">✔</span>'; }
+    const own = m.from_id === me.id;
+    const div = document.createElement('div');
+    div.className = 'msg' + (own ? ' own' : '');
+
+    let senderHtml = '';
+    if (isGroup) {
+      const s = m.sender || {};
+      const nick = s.nickname || 'Участник';
+      const av = s.avatar
+        ? `<img src="${s.avatar}" style="width:20px;height:20px;border-radius:50%;object-fit:cover;">`
+        : `<span style="width:20px;height:20px;border-radius:50%;background:#2b5278;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">${escapeHtml(nick[0] || '?')}</span>`;
+      if (own) {
+        senderHtml = `<div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;margin-bottom:4px;font-size:12px;color:#8ab4f8;">${escapeHtml(nick)} ${av}</div>`;
+      } else {
+        senderHtml = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;color:#8ab4f8;">${av} ${escapeHtml(nick)}</div>`;
+      }
+    }
+
+    let statusIcon = '';
+    if (own) {
+      if (m.status === 'read') statusIcon = '<span class="status" style="color:#2ecc71;">✔</span>';
+      else statusIcon = '<span class="status" style="color:#e74c3c;">✔</span>';
+    }
+
     let img = '';
     if (m.file_url) img = `<img class="msg-img" src="${m.file_url}" alt="картинка">`;
-    div.innerHTML = `<div>${escapeHtml(m.text || '')}</div>${img}<div class="time">${new Date(m.created_at).toLocaleTimeString()} ${statusIcon}</div>`;
+
+    div.innerHTML = `${senderHtml}<div>${escapeHtml(m.text || '')}</div>${img}<div class="time">${new Date(m.created_at).toLocaleTimeString()} ${statusIcon}</div>`;
     box.appendChild(div);
   });
+
   box.scrollTop = box.scrollHeight;
 }
 
@@ -382,7 +411,6 @@ function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&':
 document.getElementById('send-btn').onclick = () => { const input = document.getElementById('msg-input'); const text = input.value.trim(); if (!text || !currentChatId) return; socket.emit('message', { chatId: currentChatId, text }); input.value = ''; };
 document.getElementById('msg-input').onkeydown = (e) => { if (e.key === 'Enter') document.getElementById('send-btn').click(); };
 
-// --- Отправка картинок ---
 document.getElementById('attach-btn').onclick = () => document.getElementById('file-input').click();
 document.getElementById('file-input').onchange = async (e) => {
   const file = e.target.files[0];
