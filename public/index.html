@@ -97,6 +97,8 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
 #call-accept { background: #2ecc71; color: #fff; }
 #call-reject, #call-hangup { background: #e74c3c; color: #fff; }
 #unmute-btn { background: #f39c12; color: #fff; display: none; }
+#audio-meter { width: 200px; height: 8px; background: #222; border-radius: 4px; overflow: hidden; }
+#audio-meter-bar { height: 100%; width: 0%; background: #2ecc71; transition: width 0.1s; }
 @media (max-width: 700px) {
   #chat-list { width: 100%; border-right: none; }
   #chat-area { display: none; }
@@ -235,6 +237,7 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
     <video id="local-video" autoplay muted playsinline></video>
     <video id="remote-video" autoplay playsinline></video>
   </div>
+  <div id="audio-meter"><div id="audio-meter-bar"></div></div>
   <div class="call-actions" id="call-actions-incoming" style="display:none;">
     <button id="call-accept">Принять</button>
     <button id="call-reject">Отклонить</button>
@@ -595,6 +598,9 @@ let localStream = null;
 let currentCallPeer = null;
 let incomingOffer = null;
 let isCallVideo = false;
+let audioCtx = null;
+let analyser = null;
+let meterRaf = null;
 
 function showCallModal(name, incoming, active) {
   document.getElementById('call-modal').style.display = 'flex';
@@ -609,19 +615,46 @@ function hideCallModal() {
   document.getElementById('local-video').srcObject = null;
   document.getElementById('remote-video').srcObject = null;
   document.getElementById('unmute-btn').style.display = 'none';
+  if (meterRaf) cancelAnimationFrame(meterRaf);
+  meterRaf = null;
+  if (audioCtx) { audioCtx.close().catch(()=>{}); audioCtx = null; }
+  analyser = null;
 }
 
 async function getMedia(video) {
   try {
     localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
-    document.getElementById('local-video').srcObject = localStream;
-    const audioTracks = localStream.getAudioTracks();
-    console.log('Локальные аудиотреки:', audioTracks.length, audioTracks);
+    const lv = document.getElementById('local-video');
+    lv.srcObject = localStream;
+    lv.muted = true;
+    console.log('Локальные аудиотреки:', localStream.getAudioTracks().length, localStream.getAudioTracks());
     return localStream;
   } catch (e) {
     alert('Нет доступа к камере/микрофону');
     throw e;
   }
+}
+
+function attachAudioMeter(stream) {
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    source.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const bar = document.getElementById('audio-meter-bar');
+    function tick() {
+      if (!analyser) return;
+      analyser.getByteFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i];
+      const avg = sum / data.length;
+      bar.style.width = Math.min(100, avg * 2) + '%';
+      meterRaf = requestAnimationFrame(tick);
+    }
+    tick();
+  } catch (e) { console.warn('meter error', e); }
 }
 
 function createPeer() {
@@ -636,11 +669,12 @@ function createPeer() {
       console.warn('autoplay blocked:', err);
       document.getElementById('unmute-btn').style.display = 'inline-block';
     });
+    if (e.track.kind === 'audio' && !audioCtx) {
+      attachAudioMeter(e.streams[0]);
+    }
   };
   pc.onicecandidate = (e) => {
-    if (e.candidate && currentCallPeer) {
-      socket.emit('ice-candidate', { to: currentCallPeer, candidate: e.candidate });
-    }
+    if (e.candidate && currentCallPeer) socket.emit('ice-candidate', { to: currentCallPeer, candidate: e.candidate });
   };
   if (localStream) {
     const tracks = localStream.getTracks();
