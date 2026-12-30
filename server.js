@@ -217,7 +217,7 @@ app.post('/api/groups/add', async (req, res) => {
             if (u && u.length) { other = { id: u[0].id, username: u[0].username, nickname: u[0].nickname, avatar: u[0].avatar || '' }; title = u[0].nickname; }
           }
         }
-        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {} });
+        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {}, unread: 0 });
       }
       io.to('u:' + userId).emit('chats', list);
     } catch (e) { console.error('add notify', e.message); }
@@ -314,6 +314,10 @@ io.on('connection', (socket) => {
         if (!chats || !chats.length) continue;
         const chat = chats[0];
         if (hiddenMap.has(chat.id) && !hiddenMap.get(chat.id).cleared_at) continue;
+
+        const unreadMsgs = await sb('messages', 'GET', null, `?chat_id=eq.${chat.id}&from_id=neq.${userId}&status=eq.sent`);
+        const unread = (unreadMsgs || []).length;
+
         let title = chat.title, other = null;
         if (chat.type === 'dm') {
           const others = await sb('chat_members', 'GET', null, `?chat_id=eq.${chat.id}&user_id=neq.${userId}`);
@@ -322,7 +326,7 @@ io.on('connection', (socket) => {
             if (u && u.length) { other = { id: u[0].id, username: u[0].username, nickname: u[0].nickname, avatar: u[0].avatar || '', last_seen: u[0].last_seen, hide_online_time: !!u[0].hide_online_time }; title = u[0].nickname; }
           }
         }
-        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {} });
+        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {}, unread });
       }
       socket.emit('chats', list);
     } catch (e) { console.error('sendChats', e.message); }
@@ -359,6 +363,7 @@ io.on('connection', (socket) => {
       for (const m of members || []) io.to('u:' + m.user_id).emit('messages_read', { chatId });
       await fetch(`${SUPA_URL}/rest/v1/messages?chat_id=eq.${chatId}&from_id=neq.${myId}&status=eq.sent`, { method: 'PATCH', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'read' }) });
       await fetch(`${SUPA_URL}/rest/v1/user_hidden?user_id=eq.${myId}&chat_id=eq.${chatId}`, { method: 'DELETE', headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` } });
+      await sendChats(myId);
     } catch (e) { console.error('open_chat', e.message); }
   });
 
@@ -418,27 +423,11 @@ io.on('connection', (socket) => {
   socket.on('clear_chat', async ({ chatId }) => { try { await sb('user_hidden', 'POST', { user_id: myId, chat_id: chatId, cleared_at: new Date().toISOString() }); socket.emit('chat_cleared', { chatId }); } catch (e) {} });
   socket.on('delete_chat', async ({ chatId }) => { try { await sb('user_hidden', 'POST', { user_id: myId, chat_id: chatId, cleared_at: null }); await sendChats(myId); } catch (e) {} });
 
-  // --- ЗВОНКИ (WebRTC сигналинг) ---
-  socket.on('call-offer', ({ to, offer, video }) => {
-    if (!myId || !to) return;
-    io.to('u:' + to).emit('call-offer', { from: myId, offer, video });
-  });
-  socket.on('call-answer', ({ to, answer }) => {
-    if (!myId || !to) return;
-    io.to('u:' + to).emit('call-answer', { from: myId, answer });
-  });
-  socket.on('ice-candidate', ({ to, candidate }) => {
-    if (!myId || !to) return;
-    io.to('u:' + to).emit('ice-candidate', { from: myId, candidate });
-  });
-  socket.on('call-end', ({ to }) => {
-    if (!myId || !to) return;
-    io.to('u:' + to).emit('call-end', { from: myId });
-  });
-  socket.on('call-reject', ({ to }) => {
-    if (!myId || !to) return;
-    io.to('u:' + to).emit('call-reject', { from: myId });
-  });
+  socket.on('call-offer', ({ to, offer, video }) => { if (!myId || !to) return; io.to('u:' + to).emit('call-offer', { from: myId, offer, video }); });
+  socket.on('call-answer', ({ to, answer }) => { if (!myId || !to) return; io.to('u:' + to).emit('call-answer', { from: myId, answer }); });
+  socket.on('ice-candidate', ({ to, candidate }) => { if (!myId || !to) return; io.to('u:' + to).emit('ice-candidate', { from: myId, candidate }); });
+  socket.on('call-end', ({ to }) => { if (!myId || !to) return; io.to('u:' + to).emit('call-end', { from: myId }); });
+  socket.on('call-reject', ({ to }) => { if (!myId || !to) return; io.to('u:' + to).emit('call-reject', { from: myId }); });
 
   socket.on('disconnect', () => {
     if (myId) {
