@@ -298,6 +298,11 @@ function enterApp() {
   document.getElementById('app').style.display = 'flex';
   socket.emit('auth', { userId: me.id });
   refreshMe(); updateNavByRole();
+
+  const fcmToken = localStorage.getItem('fcm_token');
+  if (fcmToken && me) {
+    fetch('/api/fcm-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: me.id, token: fcmToken }) }).catch(()=>{});
+  }
 }
 
 async function refreshMe() {
