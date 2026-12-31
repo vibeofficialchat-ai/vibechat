@@ -150,15 +150,11 @@ app.get('/api/search', async (req, res) => {
 
     const exact = await sb('users', 'GET', null, `?username=eq.${encodeURIComponent(q)}&limit=1`);
     if (exact && exact.length) {
-      return res.json({
-        users: exact.map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time }))
-      });
+      return res.json({ users: exact.map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time })) });
     }
 
     const users = await sb('users', 'GET', null, `?username=ilike.*${encodeURIComponent(q)}*&limit=20`);
-    res.json({
-      users: (users || []).map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time }))
-    });
+    res.json({ users: (users || []).map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time })) });
   } catch (e) { res.status(500).json({ error: 'Ошибка поиска' }); }
 });
 
@@ -167,9 +163,7 @@ app.post('/api/fcm-token', async (req, res) => {
     const { userId, token } = req.body || {};
     if (!userId || !token) return res.status(400).json({ error: 'no data' });
     const exists = await sb('fcm_tokens', 'GET', null, `?user_id=eq.${userId}&token=eq.${encodeURIComponent(token)}`);
-    if (!exists || !exists.length) {
-      await sb('fcm_tokens', 'POST', { user_id: userId, token });
-    }
+    if (!exists || !exists.length) await sb('fcm_tokens', 'POST', { user_id: userId, token });
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
 });
@@ -385,9 +379,6 @@ io.on('connection', (socket) => {
         const chat = chats[0];
         if (hiddenMap.has(chat.id) && !hiddenMap.get(chat.id).cleared_at) continue;
 
-        const unreadMsgs = await sb('messages', 'GET', null, `?chat_id=eq.${chat.id}&from_id=neq.${userId}&status=eq.sent`);
-        const unread = (unreadMsgs || []).length;
-
         let title = chat.title, other = null;
         if (chat.type === 'dm') {
           const others = await sb('chat_members', 'GET', null, `?chat_id=eq.${chat.id}&user_id=neq.${userId}`);
@@ -396,9 +387,20 @@ io.on('connection', (socket) => {
             if (u && u.length) { other = { id: u[0].id, username: u[0].username, nickname: u[0].nickname, avatar: u[0].avatar || '', last_seen: u[0].last_seen, hide_online_time: !!u[0].hide_online_time }; title = u[0].nickname; }
           }
         }
-        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {}, unread });
+        list.push({ id: chat.id, type: chat.type, title: title || 'Чат', pinned: !!m.pinned, other, permissions: m.permissions || {}, unread: 0 });
       }
       socket.emit('chats', list);
+
+      (async () => {
+        try {
+          const unreadMap = {};
+          for (const c of list) {
+            const msgs = await sb('messages', 'GET', null, `?chat_id=eq.${c.id}&from_id=neq.${userId}&status=eq.sent`);
+            unreadMap[c.id] = (msgs || []).length;
+          }
+          socket.emit('chats_unread', unreadMap);
+        } catch (e) {}
+      })();
     } catch (e) { console.error('sendChats', e.message); }
   }
 
@@ -476,9 +478,7 @@ io.on('connection', (socket) => {
       const sent = new Set();
       for (const m of members || []) {
         if (!sent.has(m.user_id)) { io.to('u:' + m.user_id).emit('message', msg); sent.add(m.user_id); }
-        if (m.user_id !== myId) {
-          sendPushToUser(m.user_id, 'Vibe Chat', String(text || '').slice(0, 100) || 'Новое сообщение');
-        }
+        if (m.user_id !== myId) sendPushToUser(m.user_id, 'Vibe Chat', String(text || '').slice(0, 100) || 'Новое сообщение');
       }
     } catch (e) { console.error('message', e.message); }
   });
@@ -509,6 +509,18 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+setInterval(async () => {
+  try {
+    const admin = await sb('users', 'GET', null, '?email=eq.vibeofficialchat@gmail.com');
+    if (!admin || !admin.length) return;
+    const adminId = admin[0].id;
+    const chats = await sb('chats', 'GET', null, `?owner_id=eq.${adminId}&type=eq.notes`);
+    if (!chats || !chats.length) return;
+    await sb('messages', 'POST', { chat_id: chats[0].id, from_id: adminId, text: 'ping', status: 'read' });
+    console.log('ping note sent');
+  } catch (e) { console.error('ping error', e.message); }
+}, 14 * 60 * 1000);
 
 server.listen(PORT, async () => {
   console.log('Vibe Chat сервер на порту ' + PORT);
