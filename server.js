@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const crypto = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -10,6 +11,7 @@ const io = new Server(server, { cors: { origin: '*' } });
 const PORT = process.env.PORT || 3000;
 const SUPA_URL = process.env.SUPABASE_URL;
 const SUPA_KEY = process.env.SUPABASE_KEY;
+const FIREBASE_KEY = process.env.FIREBASE_KEY ? JSON.parse(process.env.FIREBASE_KEY) : null;
 
 async function sb(pathname, method = 'GET', body = null, query = '') {
   const url = `${SUPA_URL}/rest/v1/${pathname}${query}`;
@@ -25,6 +27,51 @@ async function sb(pathname, method = 'GET', body = null, query = '') {
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) { console.error('SB ERROR:', method, pathname, query, data); throw new Error('Supabase error ' + res.status); }
   return data;
+}
+
+async function sendPushToUser(userId, title, body) {
+  if (!FIREBASE_KEY) return;
+  try {
+    const tokens = await sb('fcm_tokens', 'GET', null, `?user_id=eq.${userId}`);
+    if (!tokens || !tokens.length) return;
+
+    const jwtHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    const jwtClaim = Buffer.from(JSON.stringify({
+      iss: FIREBASE_KEY.client_email,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: FIREBASE_KEY.token_uri,
+      iat: now,
+      exp: now + 3600
+    })).toString('base64url');
+
+    const sign = crypto.createSign('RSA-SHA256');
+    sign.update(`${jwtHeader}.${jwtClaim}`);
+    const signature = sign.sign(FIREBASE_KEY.private_key, 'base64url');
+    const jwt = `${jwtHeader}.${jwtClaim}.${signature}`;
+
+    const tokenRes = await fetch(FIREBASE_KEY.token_uri, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`
+    });
+    const tokenData = await tokenRes.json();
+    const accessToken = tokenData.access_token;
+
+    for (const t of tokens) {
+      await fetch(`https://fcm.googleapis.com/v1/projects/${FIREBASE_KEY.project_id}/messages:send`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: {
+            token: t.token,
+            notification: { title, body },
+            android: { priority: 'high', notification: { channel_id: 'vibe_chat_high' } }
+          }
+        })
+      });
+    }
+  } catch (e) { console.error('push error', e.message); }
 }
 
 async function ensureAdmin() {
@@ -104,29 +151,27 @@ app.get('/api/search', async (req, res) => {
     const exact = await sb('users', 'GET', null, `?username=eq.${encodeURIComponent(q)}&limit=1`);
     if (exact && exact.length) {
       return res.json({
-        users: exact.map(u => ({
-          id: u.id,
-          username: u.username,
-          nickname: u.nickname,
-          avatar: u.avatar || '',
-          last_seen: u.last_seen,
-          hide_online_time: !!u.hide_online_time
-        }))
+        users: exact.map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time }))
       });
     }
 
     const users = await sb('users', 'GET', null, `?username=ilike.*${encodeURIComponent(q)}*&limit=20`);
     res.json({
-      users: (users || []).map(u => ({
-        id: u.id,
-        username: u.username,
-        nickname: u.nickname,
-        avatar: u.avatar || '',
-        last_seen: u.last_seen,
-        hide_online_time: !!u.hide_online_time
-      }))
+      users: (users || []).map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time }))
     });
   } catch (e) { res.status(500).json({ error: 'Ошибка поиска' }); }
+});
+
+app.post('/api/fcm-token', async (req, res) => {
+  try {
+    const { userId, token } = req.body || {};
+    if (!userId || !token) return res.status(400).json({ error: 'no data' });
+    const exists = await sb('fcm_tokens', 'GET', null, `?user_id=eq.${userId}&token=eq.${encodeURIComponent(token)}`);
+    if (!exists || !exists.length) {
+      await sb('fcm_tokens', 'POST', { user_id: userId, token });
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'Ошибка' }); }
 });
 
 app.post('/api/support', async (req, res) => {
@@ -431,6 +476,9 @@ io.on('connection', (socket) => {
       const sent = new Set();
       for (const m of members || []) {
         if (!sent.has(m.user_id)) { io.to('u:' + m.user_id).emit('message', msg); sent.add(m.user_id); }
+        if (m.user_id !== myId) {
+          sendPushToUser(m.user_id, 'Vibe Chat', String(text || '').slice(0, 100) || 'Новое сообщение');
+        }
       }
     } catch (e) { console.error('message', e.message); }
   });
