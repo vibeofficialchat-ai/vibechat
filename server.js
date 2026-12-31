@@ -97,10 +97,35 @@ app.post('/api/profile', async (req, res) => {
 
 app.get('/api/search', async (req, res) => {
   try {
-    const q = String(req.query.q || '').replace(/^@/, '').toLowerCase();
+    const raw = String(req.query.q || '').trim();
+    const q = raw.replace(/^@/, '').toLowerCase();
     if (!q) return res.json({ users: [] });
+
+    const exact = await sb('users', 'GET', null, `?username=eq.${encodeURIComponent(q)}&limit=1`);
+    if (exact && exact.length) {
+      return res.json({
+        users: exact.map(u => ({
+          id: u.id,
+          username: u.username,
+          nickname: u.nickname,
+          avatar: u.avatar || '',
+          last_seen: u.last_seen,
+          hide_online_time: !!u.hide_online_time
+        }))
+      });
+    }
+
     const users = await sb('users', 'GET', null, `?username=ilike.*${encodeURIComponent(q)}*&limit=20`);
-    res.json({ users: (users || []).map(u => ({ id: u.id, username: u.username, nickname: u.nickname, avatar: u.avatar || '', last_seen: u.last_seen, hide_online_time: !!u.hide_online_time })) });
+    res.json({
+      users: (users || []).map(u => ({
+        id: u.id,
+        username: u.username,
+        nickname: u.nickname,
+        avatar: u.avatar || '',
+        last_seen: u.last_seen,
+        hide_online_time: !!u.hide_online_time
+      }))
+    });
   } catch (e) { res.status(500).json({ error: 'Ошибка поиска' }); }
 });
 
