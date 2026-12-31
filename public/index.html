@@ -44,12 +44,14 @@ body.light .msg.own { background: #cfe3ff; }
 .msg { max-width: 82%; padding: 8px 12px; border-radius: 12px; background: #1f1f2e; align-self: flex-start; word-wrap: break-word; }
 .msg.own { background: #2b5278; align-self: flex-end; }
 .msg img.msg-img { max-width: 100%; border-radius: 8px; margin-top: 6px; display: block; }
+.msg video.msg-video { width: 160px; height: 160px; border-radius: 50%; object-fit: cover; margin-top: 6px; display: block; }
+.msg audio.msg-audio { margin-top: 6px; max-width: 220px; }
 .msg .time { font-size: 11px; color: #7a7a90; margin-top: 4px; text-align: right; }
 .status { font-size: 12px; margin-left: 4px; }
 #msg-input-bar { display: flex; gap: 8px; padding: 8px 10px; background: #1a1a24; border-top: 1px solid #2a2a3a; flex-shrink: 0; align-items: center; }
 #msg-input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #2a2a3a; background: #0f0f14; color: #e6e6e6; font-size: 15px; min-width: 0; }
 #send-btn { padding: 10px 14px; border: none; border-radius: 8px; background: #2b5278; color: #fff; cursor: pointer; font-size: 15px; flex-shrink: 0; }
-#attach-btn { padding: 10px 12px; border: none; border-radius: 8px; background: #1a1a24; color: #8ab4f8; cursor: pointer; font-size: 18px; flex-shrink: 0; border: 1px solid #2a2a3a; }
+#attach-btn, #voice-btn, #video-circ-btn { padding: 10px 12px; border: none; border-radius: 8px; background: #1a1a24; color: #8ab4f8; cursor: pointer; font-size: 18px; flex-shrink: 0; border: 1px solid #2a2a3a; }
 #bottom-nav { display: flex; background: #1a1a24; border-top: 1px solid #2a2a3a; flex-shrink: 0; z-index: 45; position: relative; }
 .nav-btn { flex: 1; padding: 8px; text-align: center; cursor: pointer; font-size: 20px; background: none; border: none; color: #8a8aa0; position: relative; }
 .nav-btn.active { color: #8ab4f8; }
@@ -168,6 +170,8 @@ body.light .admin-tabs button.active { background: #2b5278; color: #fff; }
       <div id="msg-input-bar">
         <input type="file" id="file-input" accept="image/*" style="display:none">
         <button id="attach-btn" title="Отправить картинку">📎</button>
+        <button id="voice-btn" title="Голосовое сообщение">🎤</button>
+        <button id="video-circ-btn" title="Видеокружок">📹</button>
         <input id="msg-input" placeholder="Сообщение..." disabled>
         <button id="send-btn" disabled>Отправить</button>
       </div>
@@ -320,6 +324,11 @@ function updateNavByRole() {
 }
 
 socket.on('chats', (list) => { chatsCache = {}; list.forEach(c => chatsCache[c.id] = c); renderChatList(); });
+socket.on('chats_unread', (map) => {
+  if (!map) return;
+  Object.keys(map).forEach(id => { if (chatsCache[id]) chatsCache[id].unread = map[id]; });
+  renderChatList();
+});
 
 function renderChatList() {
   const list = document.getElementById('chat-list');
@@ -354,9 +363,7 @@ function openChat(chatId) {
     const ls = formatLastSeen(chat.other);
     sub.style.display = ls ? 'block' : 'none';
     sub.textContent = ls;
-  } else {
-    sub.style.display = 'none';
-  }
+  } else sub.style.display = 'none';
   document.getElementById('msg-input').disabled = false; document.getElementById('send-btn').disabled = false;
   socket.emit('open_chat', { chatId }); renderChatList(); document.getElementById('limit-warning').style.display = 'none';
   document.getElementById('dd-group').style.display = (chat && chat.type === 'group') ? 'block' : 'none';
@@ -368,14 +375,8 @@ socket.on('chat_history', ({ chatId, messages }) => { messagesCache[chatId] = me
 socket.on('message', (msg) => {
   if (!messagesCache[msg.chat_id]) messagesCache[msg.chat_id] = [];
   messagesCache[msg.chat_id].push(msg);
-  if (currentChatId === msg.chat_id) {
-    renderMessages();
-  } else {
-    if (chatsCache[msg.chat_id]) {
-      chatsCache[msg.chat_id].unread = (chatsCache[msg.chat_id].unread || 0) + 1;
-      renderChatList();
-    }
-  }
+  if (currentChatId === msg.chat_id) renderMessages();
+  else if (chatsCache[msg.chat_id]) { chatsCache[msg.chat_id].unread = (chatsCache[msg.chat_id].unread || 0) + 1; renderChatList(); }
 });
 socket.on('messages_read', ({ chatId }) => { if (messagesCache[chatId]) { messagesCache[chatId].forEach(m => m.status = 'read'); if (currentChatId === chatId) renderMessages(); } });
 socket.on('limit_error', ({ chatId }) => { if (currentChatId === chatId) document.getElementById('limit-warning').style.display = 'block'; });
@@ -398,29 +399,22 @@ function renderMessages() {
     if (isGroup) {
       const s = m.sender || {};
       const nick = s.nickname || 'Участник';
-      const av = s.avatar
-        ? `<img src="${s.avatar}" style="width:20px;height:20px;border-radius:50%;object-fit:cover;">`
-        : `<span style="width:20px;height:20px;border-radius:50%;background:#2b5278;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">${escapeHtml(nick[0] || '?')}</span>`;
-      if (own) {
-        senderHtml = `<div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;margin-bottom:4px;font-size:12px;color:#8ab4f8;">${escapeHtml(nick)} ${av}</div>`;
-      } else {
-        senderHtml = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;color:#8ab4f8;">${av} ${escapeHtml(nick)}</div>`;
-      }
+      const av = s.avatar ? `<img src="${s.avatar}" style="width:20px;height:20px;border-radius:50%;object-fit:cover;">` : `<span style="width:20px;height:20px;border-radius:50%;background:#2b5278;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">${escapeHtml(nick[0] || '?')}</span>`;
+      senderHtml = own ? `<div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;margin-bottom:4px;font-size:12px;color:#8ab4f8;">${escapeHtml(nick)} ${av}</div>` : `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;color:#8ab4f8;">${av} ${escapeHtml(nick)}</div>`;
     }
 
-    let statusIcon = '';
-    if (own) {
-      if (m.status === 'read') statusIcon = '<span class="status" style="color:#2ecc71;">✔</span>';
-      else statusIcon = '<span class="status" style="color:#e74c3c;">✔</span>';
+    let statusIcon = own ? (m.status === 'read' ? '<span class="status" style="color:#2ecc71;">✔</span>' : '<span class="status" style="color:#e74c3c;">✔</span>') : '';
+    let media = '';
+    if (m.file_url) {
+      const url = m.file_url;
+      if (url.match(/\.(webm|ogg|mp3|m4a)$/i)) media = `<audio class="msg-audio" controls src="${url}"></audio>`;
+      else if (url.match(/\.(mp4|webm|mov)$/i)) media = `<video class="msg-video" controls playsinline src="${url}"></video>`;
+      else media = `<img class="msg-img" src="${url}" alt="картинка">`;
     }
 
-    let img = '';
-    if (m.file_url) img = `<img class="msg-img" src="${m.file_url}" alt="картинка">`;
-
-    div.innerHTML = `${senderHtml}<div>${escapeHtml(m.text || '')}</div>${img}<div class="time">${new Date(m.created_at).toLocaleTimeString()} ${statusIcon}</div>`;
+    div.innerHTML = `${senderHtml}<div>${escapeHtml(m.text || '')}</div>${media}<div class="time">${new Date(m.created_at).toLocaleTimeString()} ${statusIcon}</div>`;
     box.appendChild(div);
   });
-
   box.scrollTop = box.scrollHeight;
 }
 
@@ -435,8 +429,7 @@ document.getElementById('file-input').onchange = async (e) => {
   if (!file || !currentChatId) return;
   const reader = new FileReader();
   reader.onload = async () => {
-    const dataUrl = reader.result;
-    const base64 = dataUrl.split(',')[1];
+    const base64 = reader.result.split(',')[1];
     const fileName = `chat_${Date.now()}_${me.id}.jpg`;
     const upRes = await fetch(`${SUPA_URL}/storage/v1/object/chat-files/${fileName}`, {
       method: 'POST',
@@ -451,6 +444,46 @@ document.getElementById('file-input').onchange = async (e) => {
   reader.readAsDataURL(file);
 };
 
+// Голосовые и видеокружки
+let recorder = null, recChunks = [], recStream = null, recKind = null;
+
+async function startRecording(kind) {
+  try {
+    recKind = kind;
+    const constraints = kind === 'voice' ? { audio: true } : { audio: true, video: true };
+    recStream = await navigator.mediaDevices.getUserMedia(constraints);
+    recChunks = [];
+    recorder = new MediaRecorder(recStream);
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) recChunks.push(e.data); };
+    recorder.onstop = async () => {
+      const blob = new Blob(recChunks, { type: kind === 'voice' ? 'audio/webm' : 'video/webm' });
+      const ext = kind === 'voice' ? 'webm' : 'webm';
+      const fileName = `${kind}_${Date.now()}_${me.id}.${ext}`;
+      const upRes = await fetch(`${SUPA_URL}/storage/v1/object/chat-files/${fileName}`, {
+        method: 'POST',
+        headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': blob.type },
+        body: blob
+      });
+      if (upRes.ok) {
+        const fileUrl = `${SUPA_URL}/storage/v1/object/public/chat-files/${fileName}`;
+        socket.emit('message', { chatId: currentChatId, text: '', file_url: fileUrl });
+      } else alert('Ошибка загрузки');
+      recStream.getTracks().forEach(t => t.stop());
+    };
+    recorder.start();
+    alert(kind === 'voice' ? 'Запись голоса... нажми ещё раз для отправки' : 'Запись видео... нажми ещё раз для отправки');
+  } catch (e) { alert('Нет доступа к микрофону/камере'); }
+}
+
+document.getElementById('voice-btn').onclick = () => {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); recorder = null; return; }
+  startRecording('voice');
+};
+document.getElementById('video-circ-btn').onclick = () => {
+  if (recorder && recorder.state === 'recording') { recorder.stop(); recorder = null; return; }
+  startRecording('video');
+};
+
 let searchTimer;
 async function doSearch(q) {
   const box = document.getElementById('search-results');
@@ -460,8 +493,7 @@ async function doSearch(q) {
   box.innerHTML = '';
   if (!data.users || !data.users.length) { box.style.display = 'none'; return; }
   data.users.forEach(u => {
-    const div = document.createElement('div');
-    div.className = 'search-item';
+    const div = document.createElement('div'); div.className = 'search-item';
     div.innerHTML = `<div class="avatar">${u.avatar ? `<img src="${u.avatar}">` : u.nickname[0]}</div><div><div>${u.nickname}</div><div style="font-size:12px;color:#8a8aa0;">@${u.username}</div></div>`;
     div.onclick = () => { socket.emit('start_dm', { otherId: u.id }); box.style.display = 'none'; document.getElementById('search-input').value = ''; };
     box.appendChild(div);
